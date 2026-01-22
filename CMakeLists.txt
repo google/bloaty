@@ -592,6 +592,12 @@ else()
       set_property(TARGET ${testlib} PROPERTY FOLDER "tests/libs")
     endforeach()
 
+    # Build all test executables before running them.
+    add_test(NAME build_test_executables
+             COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --config $<CONFIG>
+                     --target ${TEST_TARGETS} fuzz_test)
+    set_tests_properties(build_test_executables PROPERTIES FIXTURES_SETUP test_executables)
+
     add_test(NAME range_map_test COMMAND range_map_test)
     add_test(NAME bloaty_test_x86-64 COMMAND bloaty_test
              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/linux-x86_64")
@@ -605,6 +611,12 @@ else()
              WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/misc")
     add_test(NAME fuzz_test COMMAND fuzz_test
              "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/fuzz_corpus")
+    set_tests_properties(range_map_test
+                         bloaty_test_x86-64 bloaty_test_x86
+                         bloaty_test_pe_x64 bloaty_test_pe_x86
+                         bloaty_misc_test
+                         fuzz_test
+                         PROPERTIES FIXTURES_REQUIRED test_executables)
   endif()
 
   if(BLOATY_ENABLE_CMAKETARGETS)
