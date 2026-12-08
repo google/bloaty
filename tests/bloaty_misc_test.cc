@@ -64,3 +64,16 @@ TEST(UtilTest, ReadUntilEmpty) {
   EXPECT_THROW(bloaty::ReadUntilConsuming(&null_empty, '"'), bloaty::Error);
   EXPECT_THROW(bloaty::ReadNullTerminated(&null_empty), bloaty::Error);
 }
+
+TEST(UtilTest, ByteSwapSignedAndUnsigned) {
+  EXPECT_EQ(bloaty::ByteSwap<uint16_t>(0x1234u), 0x3412u);
+  EXPECT_EQ(bloaty::ByteSwap<uint32_t>(0x12345678u), 0x78563412u);
+  EXPECT_EQ(bloaty::ByteSwap<uint64_t>(0x0102030405060708ULL),
+            0x0807060504030201ULL);
+  EXPECT_EQ(bloaty::ByteSwap<int16_t>(-16), static_cast<int16_t>(0xf0ffu));
+  EXPECT_EQ(bloaty::ByteSwap<int32_t>(-16), static_cast<int32_t>(0xf0ffffffu));
+  EXPECT_EQ(bloaty::ByteSwap<int64_t>(-16),
+            static_cast<int64_t>(0xf0ffffffffffffffULL));
+  EXPECT_EQ(bloaty::ByteSwap<int32_t>(static_cast<int32_t>(0x80000001u)),
+            static_cast<int32_t>(0x01000080u));
+}
