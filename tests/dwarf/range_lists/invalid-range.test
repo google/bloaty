@@ -1,7 +1,12 @@
-# Test that we ignore invalid ranges where end < start in debug_ranges.
+# Test DWARF <=4 .debug_ranges handling:
+# 1. Ignore invalid ranges where end < start.
+# 2. Child DW_AT_ranges inherits cu.low_pc(), ignores -2 base-selection
+#    tombstones and end + low_pc overflow, and preserves valid entries.
 #
-# RUN: %yaml2obj %s -o %t.o
-# RUN: %bloaty %t.o -d compileunits --raw-map --domain=vm | %FileCheck %s
+# RUN: %yaml2obj %s --docnum=1 -o %t.1.o
+# RUN: %bloaty %t.1.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=INV
+# RUN: %yaml2obj %s --docnum=2 -o %t.2.o
+# RUN: %bloaty %t.2.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=V4
 
 --- !ELF
 FileHeader:
@@ -59,6 +64,83 @@ DWARF:
         - AbbrCode:        0x0
 ...
 
-# CHECK: VM MAP:
-# CHECK: 0000-1000              4096             [-- Nothing mapped --]
-# CHECK: 1000-1030                48             [section .text]
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x40
+DWARF:
+  debug_str:
+    - child.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+        - Code:            0x2
+          Tag:             DW_TAG_subprogram
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_sec_offset
+  debug_ranges:
+    - Offset:          0x0
+      AddrSize:        0x8
+      Entries:
+        # Valid offset pair relative to CU low_pc (0x1000) -> [0x1000, 0x1010).
+        - LowOffset:       0x0
+          HighOffset:      0x10
+        # Overflowing end + low_pc -> ignored.
+        - LowOffset:       0x10
+          HighOffset:      0xfffffffffffff500
+        # Base-address selection entry setting base to -2 tombstone.
+        - LowOffset:       0xffffffffffffffff
+          HighOffset:      0xfffffffffffffffe
+        # Would wrap into [0x1020, 0x1030) if -2 base were accepted.
+        - LowOffset:       0x1022
+          HighOffset:      0x1032
+        # End of list.
+        - LowOffset:       0x0
+          HighOffset:      0x0
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0     # child.c
+            - Value:           0x1000  # cu.low_pc()
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x0     # ranges offset
+        - AbbrCode:        0x0
+...
+
+# INV:      VM MAP:
+# INV:      0000-1000              4096             [-- Nothing mapped --]
+# INV:      1000-1030                48             [section .text]
+
+# V4:       VM MAP:
+# V4:       1000-1010                16             child.c
+# V4-NEXT:  1010-1040                48             [section .text]

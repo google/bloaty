@@ -188,10 +188,14 @@ void ReadRangeList(const CU& cu, uint64_t low_pc, string_view name,
       low_pc = end;
     } else if (end < start) {
       WARN("DWARF end < start for $0: $1 < $2", name_str, end, start);
-    } else {
-      uint64_t size = end - start;
-      sink->AddVMRangeIgnoreDuplicate("dwarf_rangelist", low_pc + start, size,
-                                      name_str);
+    } else if ((low_pc == 0 || cu.IsValidDwarfAddress(low_pc)) && end > start &&
+               end <= UINT64_MAX - low_pc) {
+      uint64_t addr = low_pc + start;
+      if (cu.IsValidDwarfAddress(addr)) {
+        uint64_t size = end - start;
+        sink->AddVMRangeIgnoreDuplicate("dwarf_rangelist", addr, size,
+                                        name_str);
+      }
     }
   }
 }
@@ -388,36 +392,44 @@ void ReadGeneralDIEAttr(uint16_t tag, dwarf::AttrValue val, const dwarf::CU& cu,
   }
 }
 
-uint64_t TryReadPcPair(const dwarf::CU& cu, const GeneralDIE& die,
-                       RangeSink* sink) {
+void TryReadPcPair(const dwarf::CU& cu, const GeneralDIE& die,
+                   RangeSink* sink) {
   uint64_t addr;
   uint64_t size;
 
-  if (!die.low_pc) return 0;
+  if (!die.low_pc) return;
   addr = *die.low_pc;
+  if (!cu.IsValidDwarfAddress(addr)) {
+    // Reject -1/-2 tombstones and low_pc == 0 when VMA 0x0 is unmapped, while
+    // keeping low_pc == 0 when VMA 0x0 is covered by the VM map (including
+    // binaries with code at 0x0 and ET_DYN objects with PT_LOAD at 0x0).
+    if (addr != 0 || !sink->Translator() ||
+        !sink->Translator()->vm_map.CoversRange(0, 1)) {
+      return;
+    }
+  }
 
   if (die.high_pc_addr) {
     if (*die.high_pc_addr < addr) {
       WARN("DWARF high_pc < low_pc for $0: $1 < $2", cu.unit_name(),
            *die.high_pc_addr, addr);
-      return 0;
+      return;
     }
     size = *die.high_pc_addr - addr;
   } else if (die.high_pc_size) {
     size = *die.high_pc_size;
   } else {
-    return 0;
+    return;
   }
 
   sink->AddVMRangeIgnoreDuplicate("dwarf_pcpair", addr, size, cu.unit_name());
-  return addr;
 }
 
 // To view DIEs for a given file, try:
 //   readelf --debug-dump=info foo.bin
 void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
             const DualMap& symbol_map, RangeSink* sink) {
-  uint64_t low_pc = TryReadPcPair(cu, die, sink);
+  TryReadPcPair(cu, die, sink);
 
   // Sometimes the DIE has a "location", which gives the location as an address.
   // This parses a very small subset of the overall DWARF expression grammar.
@@ -474,13 +486,14 @@ void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
     if (die.rnglistx) {
       // Handle DW_FORM_rnglistx (indexed form)
       uint64_t range_list = *die.rnglistx;
-      size_t offset_size = cu.unit_sizes().dwarf64() ? 8 : 4;
+      uint64_t offset_size = cu.unit_sizes().dwarf64() ? 8 : 4;
+      uint64_t table_offset = CheckedAdd(cu.range_lists_base(),
+                                         CheckedMul(range_list, offset_size));
       string_view offset_data =
-          StrictSubstr(cu.dwarf().debug_rnglists,
-                       cu.range_lists_base() + (range_list * offset_size));
+          StrictSubstr(cu.dwarf().debug_rnglists, table_offset);
       uint64_t offset = cu.unit_sizes().ReadDWARFOffset(&offset_data);
       data = StrictSubstr(cu.dwarf().debug_rnglists,
-                          cu.range_lists_base() + offset);
+                          CheckedAdd(cu.range_lists_base(), offset));
     } else if (die.ranges) {
       // Handle DW_FORM_sec_offset (direct offset)
       uint64_t ranges_offset = *die.ranges;
@@ -491,58 +504,90 @@ void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
     }
     const char* start = data.data();
     bool done = false;
-    uint64_t base_address = cu.addr_base();
+    uint64_t base_address = cu.low_pc();
+    bool base_is_valid = cu.IsValidDwarfAddress(base_address);
     while (!done) {
-      switch (ReadFixed<uint8_t>(&data)) {
+      uint8_t kind = ReadFixed<uint8_t>(&data);
+      switch (kind) {
         case DW_RLE_end_of_list:
           done = true;
           break;
         case DW_RLE_base_addressx:
           base_address =
               ReadIndirectAddress(cu, dwarf::ReadLEB128<uint64_t>(&data));
+          base_is_valid = cu.IsValidDwarfAddress(base_address);
           break;
         case DW_RLE_startx_endx: {
           uint64_t start =
               ReadIndirectAddress(cu, dwarf::ReadLEB128<uint64_t>(&data));
           uint64_t end =
               ReadIndirectAddress(cu, dwarf::ReadLEB128<uint64_t>(&data));
-          sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, end - start,
-                                          cu.unit_name());
+          if (cu.IsValidDwarfAddress(start) && end > start) {
+            sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start,
+                                            end - start, cu.unit_name());
+          } else if (end < start) {
+            WARN("DWARF end < start for $0: $1 < $2", cu.unit_name(), end,
+                 start);
+          }
           break;
         }
         case DW_RLE_startx_length: {
           uint64_t start =
               ReadIndirectAddress(cu, dwarf::ReadLEB128<uint64_t>(&data));
           uint64_t length = dwarf::ReadLEB128<uint64_t>(&data);
-          sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, length,
-                                          cu.unit_name());
+          if (cu.IsValidDwarfAddress(start) && length > 0 &&
+              length <= UINT64_MAX - start) {
+            sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, length,
+                                            cu.unit_name());
+          }
           break;
         }
         case DW_RLE_offset_pair: {
-          uint64_t start = dwarf::ReadLEB128<uint64_t>(&data) + base_address;
-          uint64_t end = dwarf::ReadLEB128<uint64_t>(&data) + base_address;
-          sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, end - start,
-                                          cu.unit_name());
+          uint64_t start_off = dwarf::ReadLEB128<uint64_t>(&data);
+          uint64_t end_off = dwarf::ReadLEB128<uint64_t>(&data);
+          if (end_off < start_off) {
+            WARN("DWARF end < start for $0: $1 < $2", cu.unit_name(), end_off,
+                 start_off);
+          } else if (base_is_valid && end_off > start_off &&
+                     end_off <= UINT64_MAX - base_address) {
+            uint64_t start = base_address + start_off;
+            uint64_t end = base_address + end_off;
+            if (cu.IsValidDwarfAddress(start)) {
+              sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start,
+                                              end - start, cu.unit_name());
+            }
+          }
           break;
         }
         case DW_RLE_base_address: {
           base_address = cu.unit_sizes().ReadAddress(&data);
+          base_is_valid = cu.IsValidDwarfAddress(base_address);
           break;
         }
         case DW_RLE_start_end: {
           uint64_t start = cu.unit_sizes().ReadAddress(&data);
           uint64_t end = cu.unit_sizes().ReadAddress(&data);
-          sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, end - start,
-                                          cu.unit_name());
+          if (cu.IsValidDwarfAddress(start) && end > start) {
+            sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start,
+                                            end - start, cu.unit_name());
+          } else if (end < start) {
+            WARN("DWARF end < start for $0: $1 < $2", cu.unit_name(), end,
+                 start);
+          }
           break;
         }
         case DW_RLE_start_length: {
           uint64_t start = cu.unit_sizes().ReadAddress(&data);
           uint64_t len = dwarf::ReadLEB128<uint64_t>(&data);
-          sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, len,
-                                          cu.unit_name());
+          if (cu.IsValidDwarfAddress(start) && len > 0 &&
+              len <= UINT64_MAX - start) {
+            sink->AddVMRangeIgnoreDuplicate("dwarf_rangelst", start, len,
+                                            cu.unit_name());
+          }
           break;
         }
+        default:
+          THROWF("Unknown DWARF range list entry kind: $0", kind);
       }
     }
     string_view all(start, data.data() - start);
@@ -562,7 +607,7 @@ void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
       if (ranges_offset < cu.dwarf().debug_ranges.size()) {
         std::string_view data = cu.dwarf().debug_ranges.substr(ranges_offset);
         const char* start = data.data();
-        ReadRangeList(cu, low_pc, cu.unit_name(), sink, &data);
+        ReadRangeList(cu, cu.low_pc(), cu.unit_name(), sink, &data);
         string_view all(start, data.data() - start);
         sink->AddFileRange("dwarf_debugrange", cu.unit_name(), all);
       } else if (verbose_level > 0) {
