@@ -370,23 +370,24 @@ if(DEFINED ENV{CXXFLAGS})
 endif()
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/src)
-if(PROTOC_FOUND)
-add_custom_command(
-  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
-         ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
-  DEPENDS protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-  COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-      --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
-      -I${CMAKE_CURRENT_SOURCE_DIR}/src
-)
+if(PROTOBUF_FOUND)
+  add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
+           ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
+    COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
+        --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
+        -I${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
 else()
-add_custom_command(
-  OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
-         ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
-  COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-      --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
-      -I${CMAKE_CURRENT_SOURCE_DIR}/src
-)
+  add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
+           ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
+    DEPENDS protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
+    COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
+        --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
+        -I${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
 endif()
 
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty_package.bloaty
