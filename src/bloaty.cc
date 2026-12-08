@@ -1322,12 +1322,12 @@ void RangeSink::AddVMRangeForVMAddr(const char* analyzer,
 }
 
 void RangeSink::AddVMRange(const char* analyzer, uint64_t vmaddr,
-                           uint64_t vmsize, const std::string& name) {
+                           uint64_t vmsize, std::string_view name) {
   bool verbose = IsVerboseForVMRange(vmaddr, vmsize);
   if (verbose) {
     printf("[%s, %s] AddVMRange(%.*s, %" PRIx64 ", %" PRIx64 ")\n",
            GetDataSourceLabel(data_source_), analyzer, (int)name.size(),
-           name.data(), vmaddr, vmsize);
+           name.empty() ? "" : name.data(), vmaddr, vmsize);
   }
   assert(translator_);
   for (auto& pair : outputs_) {
@@ -1343,7 +1343,7 @@ void RangeSink::AddVMRange(const char* analyzer, uint64_t vmaddr,
 }
 
 void RangeSink::AddVMRangeAllowAlias(const char* analyzer, uint64_t vmaddr,
-                                     uint64_t size, const std::string& name) {
+                                     uint64_t size, std::string_view name) {
   // TODO: maybe track alias (but what would we use it for?)
   // TODO: verify that it is in fact an alias.
   AddVMRange(analyzer, vmaddr, size, name);
@@ -1351,7 +1351,7 @@ void RangeSink::AddVMRangeAllowAlias(const char* analyzer, uint64_t vmaddr,
 
 void RangeSink::AddVMRangeIgnoreDuplicate(const char* analyzer, uint64_t vmaddr,
                                           uint64_t vmsize,
-                                          const std::string& name) {
+                                          std::string_view name) {
   // TODO suppress warning that AddVMRange alone might trigger.
   AddVMRange(analyzer, vmaddr, vmsize, name);
 }
