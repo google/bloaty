@@ -45,7 +45,7 @@ bool IsValidDwarfAddress(uint64_t addr, uint8_t address_size);
 
 inline int DivRoundUp(int n, int d) { return (n + (d - 1)) / d; }
 
-std::string_view ReadDebugStrEntry(std::string_view section, size_t ofs);
+std::string_view ReadDebugStrEntry(std::string_view section, uint64_t ofs);
 
 }  // namespace dwarf
 }  // namespace bloaty

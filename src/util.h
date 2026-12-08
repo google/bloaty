@@ -179,12 +179,12 @@ inline std::string_view ReadNullTerminated(std::string_view* data) {
   return ReadUntilConsuming(data, '\0');
 }
 
-inline std::string_view ReadBytes(size_t bytes, std::string_view* data) {
+inline std::string_view ReadBytes(uint64_t bytes, std::string_view* data) {
   if (data->size() < bytes) {
     THROW("premature EOF reading variable-length DWARF data");
   }
-  std::string_view ret = data->substr(0, bytes);
-  data->remove_prefix(bytes);
+  std::string_view ret = data->substr(0, static_cast<size_t>(bytes));
+  data->remove_prefix(static_cast<size_t>(bytes));
   return ret;
 }
 
@@ -196,7 +196,7 @@ inline void RequireChar(std::string_view* data, char c) {
   data->remove_prefix(1);
 }
 
-inline void SkipBytes(size_t bytes, std::string_view* data) {
+inline void SkipBytes(uint64_t bytes, std::string_view* data) {
   ReadBytes(bytes, data);  // Discard result.
 }
 
