@@ -1,0 +1,55 @@
+# Reject out-of-range DWARF v5 line-table entry content types and forms without
+# enum UB. Raw .debug_line bytes are used because yaml2obj does not emit
+# DWARF v5 line-table headers.
+
+# RUN: %yaml2obj --docnum=1 %s -o %t.type.o
+# RUN: not %bloaty %t.type.o -d inlines 2>&1 | %FileCheck --check-prefix=TYPE --implicit-check-not="runtime error:" %s
+# TYPE: bloaty: unhandled directory entry format
+
+# RUN: %yaml2obj --docnum=2 %s -o %t.form.o
+# RUN: not %bloaty %t.form.o -d inlines 2>&1 | %FileCheck --check-prefix=FORM --implicit-check-not="runtime error:" %s
+# FORM: bloaty: unhandled form for directory index
+
+# Doc 1: DWARF v5 32-bit line header (unit_length=38, version=5, addr_size=8,
+# seg_sel=0, header_length=27, opcode_base=13), directory_entry_formats with
+# type=4095 (0xFFF, ULEB128 FF 1F) and form=DW_FORM_string (0x08), 1 directory
+# ("d\0"), 0 file entries, followed by DW_LNE_end_sequence (00 01 01).
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_EXEC
+  Machine: EM_X86_64
+Sections:
+  - Name:    .debug_abbrev
+    Type:    SHT_PROGBITS
+    # Abbrev 1: DW_TAG_compile_unit (0x11), no children, DW_AT_stmt_list (0x10) / DW_FORM_sec_offset (0x17)
+    Content: 0111001017000000
+  - Name:    .debug_info
+    Type:    SHT_PROGBITS
+    # DWARF v5 CU (unit_length=13, DW_UT_compile, addr_size=8, abbrev_offset=0, stmt_list=0)
+    Content: 0D00000005000108000000000100000000
+  - Name:    .debug_line
+    Type:    SHT_PROGBITS
+    Content: 26000000050008001B000000010101FB0E0D00010101010000000100000101FF1F080164000000000101
+
+# Doc 2: same CU/header layout (unit_length=42, header_length=31) with 1 valid
+# directory ("d\0"), file_name_entry_formats containing
+# type=DW_LNCT_directory_index (0x02) and form=65536 (0x10000, ULEB128 80 80 04),
+# file_names_count=1 with a 1-byte placeholder (00), and DW_LNE_end_sequence.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_EXEC
+  Machine: EM_X86_64
+Sections:
+  - Name:    .debug_abbrev
+    Type:    SHT_PROGBITS
+    Content: 0111001017000000
+  - Name:    .debug_info
+    Type:    SHT_PROGBITS
+    Content: 0D00000005000108000000000100000000
+  - Name:    .debug_line
+    Type:    SHT_PROGBITS
+    Content: 2A000000050008001F000000010101FB0E0D00010101010000000100000101010801640001028080040100000101
