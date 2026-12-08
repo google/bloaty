@@ -1,0 +1,56 @@
+# Test that ReadELFRelaEntries attributes index 0 (unlike SHT_SYMTAB, SHT_RELA
+# has no reserved entry 0).
+#
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d sections,rawsymbols --tsv -n 0 | %FileCheck %s
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_386
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign:    0x4
+    Size:            0x40
+  # 32-byte spacer so RangeMap::Compress cannot fold entry 0 into a prior label.
+  - Name:            .comment
+    Type:            SHT_PROGBITS
+    Size:            0x20
+  - Name:            .rela.text
+    Type:            SHT_RELA
+    Info:            .text
+    Relocations:
+      - Offset:          0x04
+        Symbol:          func0
+        Type:            R_386_32
+        Addend:          0
+      - Offset:          0x24
+        Symbol:          func1
+        Type:            R_386_32
+        Addend:          0
+  - Name:            .comment_after
+    Type:            SHT_PROGBITS
+    AddressAlign:    0x1
+    Size:            0x20
+Symbols:
+  - Name:            func0
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x0
+    Size:            0x20
+  - Name:            func1
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x20
+    Size:            0x20
+...
+
+# CHECK-NOT: .rela.text	[section .rela.text]
+# CHECK-DAG: .rela.text	func0	0	12
+# CHECK-DAG: .rela.text	func1	0	12

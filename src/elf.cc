@@ -1028,7 +1028,7 @@ static void ReadELFRelaEntries(const ElfFile::Section& section,
                                RangeSink* sink) {
   Elf64_Word rela_count = section.GetEntryCount();
   Elf64_Word sh_info = section.header().sh_info;
-  for (Elf64_Word i = 1; i < rela_count; i++) {
+  for (Elf64_Word i = 0; i < rela_count; i++) {
     Elf64_Rela rela;
     string_view rela_range;
     section.ReadRelocationWithAddend(i, &rela, &rela_range);
