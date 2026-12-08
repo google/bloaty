@@ -65,7 +65,7 @@ void SkipLEB128(string_view* data) {
   THROW("corrupt DWARF data, unterminated LEB128");
 }
 
-std::string_view ReadDebugStrEntry(std::string_view section, size_t ofs) {
+std::string_view ReadDebugStrEntry(std::string_view section, uint64_t ofs) {
   SkipBytes(ofs, &section);
   return ReadNullTerminated(&section);
 }
