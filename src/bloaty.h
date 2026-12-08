@@ -252,7 +252,8 @@ class NameMunger {
   // Adds a regex that will be applied to all names.  All regexes will be
   // applied in sequence.
   void AddRegex(const std::string& regex, const std::string& replacement);
-  std::string Munge(std::string_view name) const;
+  // Returns the first matching rewrite in |*storage|, or |name|.
+  std::string_view Munge(std::string_view name, std::string* storage) const;
 
   bool IsEmpty() const { return regexes_.empty(); }
 

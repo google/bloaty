@@ -238,17 +238,21 @@ void NameMunger::AddRegex(const std::string& regex,
   regexes_.push_back(std::make_pair(std::move(reg), replacement));
 }
 
-std::string NameMunger::Munge(string_view name) const {
+std::string_view NameMunger::Munge(std::string_view name,
+                                   std::string* storage) const {
+  assert(storage != nullptr);
+  if (regexes_.empty()) {
+    return name;
+  }
   std::string name_str(name);
-  std::string ret(name);
 
   for (const auto& pair : regexes_) {
-    if (ReImpl::Extract(name_str, *pair.first, pair.second, &ret)) {
-      return ret;
+    if (ReImpl::Extract(name_str, *pair.first, pair.second, storage)) {
+      return *storage;
     }
   }
 
-  return name_str;
+  return name;
 }
 
 // Rollup //////////////////////////////////////////////////////////////////////
@@ -1220,8 +1224,9 @@ void RangeSink::AddFileRange(const char* analyzer, string_view name,
            GetDataSourceLabel(data_source_), analyzer, (int)name.size(),
            name.data(), fileoff, filesize);
   }
+  std::string munged;
   for (auto& pair : outputs_) {
-    const std::string label = pair.second->Munge(name);
+    std::string_view label = pair.second->Munge(name, &munged);
     if (translator_) {
       bool ok = pair.first->file_map.AddRangeWithTranslation(
           fileoff, filesize, label, translator_->file_map, verbose,
@@ -1330,8 +1335,9 @@ void RangeSink::AddVMRange(const char* analyzer, uint64_t vmaddr,
            name.empty() ? "" : name.data(), vmaddr, vmsize);
   }
   assert(translator_);
+  std::string munged;
   for (auto& pair : outputs_) {
-    const std::string label = pair.second->Munge(name);
+    std::string_view label = pair.second->Munge(name, &munged);
     bool ok = pair.first->vm_map.AddRangeWithTranslation(
         vmaddr, vmsize, label, translator_->vm_map, verbose,
         &pair.first->file_map);
@@ -1385,8 +1391,9 @@ void RangeSink::AddRange(const char* analyzer, string_view name,
     }
   }
 
+  std::string munged;
   for (auto& pair : outputs_) {
-    const std::string label = pair.second->Munge(name);
+    std::string_view label = pair.second->Munge(name, &munged);
     uint64_t common = std::min(vmsize, filesize);
 
     pair.first->vm_map.AddDualRange(vmaddr, common, fileoff, label);
