@@ -38,6 +38,9 @@ std::string_view ReadUntilConsuming(std::string_view* data, char c) {
 }
 
 std::string_view ReadUntil(std::string_view* data, char c) {
+  if (data->empty()) {
+    return {};
+  }
   const char* found =
       static_cast<const char*>(memchr(data->data(), c, data->size()));
 
