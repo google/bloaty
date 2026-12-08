@@ -1,0 +1,20 @@
+# Reject an .eh_frame FDE whose CIE pointer extends before the section start
+# without out-of-bounds pointer subtraction (which wraps on 32-bit hosts).
+
+# RUN: %yaml2obj %s -o %t.o
+# RUN: not %bloaty %t.o -d symbols 2>&1 | %FileCheck --implicit-check-not="runtime error:" %s
+
+# CHECK: bloaty: Couldn't find CIE for FDE
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_386
+Sections:
+  - Name:  .eh_frame
+    Type:  SHT_PROGBITS
+    Flags: [ SHF_ALLOC ]
+    # FDE with length=4 and CIE pointer id=0xffffffff.
+    Content: 04000000ffffffff
