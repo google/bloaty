@@ -1396,14 +1396,13 @@ class ElfObjectFile : public ObjectFile {
           break;
         case DataSource::kCompileUnits: {
           CheckNotObject("compileunits", sink);
-          SymbolTable symtab;
           DualMap symbol_map;
           NameMunger empty_munger;
           RangeSink symbol_sink(&debug_file().file_data(), sink->options(),
                                 DataSource::kRawSymbols,
                                 &sinks[0]->MapAtIndex(0), nullptr);
           symbol_sink.AddOutput(&symbol_map, &empty_munger);
-          ReadELFSymbols(debug_file().file_data(), &symbol_sink, &symtab,
+          ReadELFSymbols(debug_file().file_data(), &symbol_sink, nullptr,
                          false);
           dwarf::File dwarf;
           ReadDWARFSections(debug_file().file_data(), &dwarf, sink);
