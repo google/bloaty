@@ -1,0 +1,30 @@
+# Test that empty archives and archives containing only non-ELF members do not
+# read uninitialized Capstone architecture state in ReadElfArchMode.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.empty.a
+# RUN: %bloaty %t.empty.a -d symbols --tsv | %FileCheck %s --check-prefix=EMPTY
+# RUN: %bloaty %t.empty.a -d symbols --domain=vm | %FileCheck %s --check-prefix=VM
+# RUN: %yaml2obj %s --docnum=2 -o %t.nonelf.a
+# RUN: %bloaty %t.nonelf.a -d symbols --tsv | %FileCheck %s --check-prefix=NONELF
+# RUN: %bloaty %t.nonelf.a -d symbols --domain=vm | %FileCheck %s --check-prefix=VM
+
+--- !Arch
+Members: []
+...
+
+--- !Arch
+Members:
+  - Name:            note.txt/
+    Size:            4
+    Content:         '64617461'
+...
+
+# EMPTY:      symbols	vmsize	filesize
+# EMPTY-NEXT: [AR Headers]	0	8
+
+# NONELF:      symbols	vmsize	filesize
+# NONELF-NEXT: [AR Headers]	0	68
+# NONELF-NEXT: [AR Non-ELF Member File]	0	4
+
+# VM:         VM SIZE
+# VM:         100.0%       0    TOTAL

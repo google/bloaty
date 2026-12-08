@@ -39,9 +39,13 @@ static std::string RightPad(const std::string& input, size_t size) {
 
 }  // anonymous namespace
 
+bool CanDisassembleFindReferences(cs_arch arch) {
+  // x86 only for now.
+  return arch == CS_ARCH_X86;
+}
+
 void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink) {
-  if (info.arch != CS_ARCH_X86) {
-    // x86 only for now.
+  if (!CanDisassembleFindReferences(info.arch)) {
     return;
   }
 
