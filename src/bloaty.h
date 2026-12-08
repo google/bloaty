@@ -175,7 +175,7 @@ class RangeSink {
   // Adds a region to the memory map.  It should not overlap any previous
   // region added with Add(), but it should overlap the base memory map.
   void AddVMRange(const char* analyzer, uint64_t vmaddr, uint64_t vmsize,
-                  const std::string& name);
+                  std::string_view name);
 
   // Like Add(), but allows that this addr/size might have previously been added
   // already under a different name.  If so, this name becomes an alias of the
@@ -184,7 +184,7 @@ class RangeSink {
   // This is for things like symbol tables that sometimes map multiple names to
   // the same physical function.
   void AddVMRangeAllowAlias(const char* analyzer, uint64_t vmaddr,
-                            uint64_t size, const std::string& name);
+                            uint64_t size, std::string_view name);
 
   // Like Add(), but allows that this addr/size might have previously been added
   // already under a different name.  If so, this add is simply ignored.
@@ -194,7 +194,7 @@ class RangeSink {
   // the entire source file to another, because it's probably only part of the
   // source file that overlaps.
   void AddVMRangeIgnoreDuplicate(const char* analyzer, uint64_t vmaddr,
-                                 uint64_t size, const std::string& name);
+                                 uint64_t size, std::string_view name);
 
   const DualMap& MapAtIndex(size_t index) const {
     return *outputs_[index].first;
