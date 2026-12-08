@@ -849,17 +849,19 @@ static bool ElfMachineToCapstone(Elf64_Half e_machine, cs_arch* arch,
 
 static bool ReadElfArchMode(const InputFile& file, cs_arch* arch,
                             cs_mode* mode) {
+  bool saw_elf = false;
   bool capstone_available = true;
   ForEachElf(file, nullptr,
-             [&capstone_available, arch, mode](const ElfFile& elf,
-                                               string_view /*filename*/,
-                                               uint32_t /*index_base*/) {
+             [&saw_elf, &capstone_available, arch, mode](
+                 const ElfFile& elf, string_view /*filename*/,
+                 uint32_t /*index_base*/) {
+               saw_elf = true;
                // Last .o file wins?  (For .a files)?  It's kind of arbitrary,
                // but a single .a file shouldn't have multiple archs in it.
                capstone_available &=
                    ElfMachineToCapstone(elf.header().e_machine, arch, mode);
              });
-  return capstone_available;
+  return saw_elf && capstone_available;
 }
 
 // On 32-bit ARM (AAELF32), bit 0 of st_value for STT_FUNC and STT_GNU_IFUNC
@@ -876,9 +878,16 @@ static uint64_t NormalizeSymbolValue(const ElfFile& elf, const Elf64_Sym& sym) {
 static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
                            SymbolTable* table, bool disassemble) {
   bool is_object = IsObjectFile(file.data());
-  DisassemblyInfo info;
+  DisassemblyInfo info{};
   DisassemblyInfo* infop = &info;
-  bool capstone_available = ReadElfArchMode(file, &info.arch, &info.mode);
+  bool can_disassemble = disassemble &&
+                         ReadElfArchMode(file, &info.arch, &info.mode) &&
+                         CanDisassembleFindReferences(info.arch);
+  // Avoid rescanning the full symbol table when reference discovery is
+  // unavailable for this architecture.
+  if (disassemble && !table && !can_disassemble) {
+    return;
+  }
 
   ForEachElf(
       file, sink,
@@ -937,16 +946,19 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
               ElfFile::Section symbol_section;
               elf.ReadSection(sym.st_shndx, &symbol_section);
               if (!(symbol_section.header().sh_flags & SHF_ALLOC)) {
-                uint64_t offset = symbol_section.header().sh_offset +
-                                  (sym_value - symbol_section.header().sh_addr);
-                sink->AddFileRange("elf_symbols", name, offset, sym.st_size);
+                if (sink && !disassemble) {
+                  uint64_t offset =
+                      symbol_section.header().sh_offset +
+                      (sym_value - symbol_section.header().sh_addr);
+                  sink->AddFileRange("elf_symbols", name, offset, sym.st_size);
+                }
                 continue;
               }
             }
 
             uint64_t full_addr =
                 ToVMAddr(sym_value, index_base + sym.st_shndx, is_object);
-            if (sink && !(capstone_available && disassemble)) {
+            if (sink && !disassemble) {
               sink->AddVMRangeAllowAlias(
                   "elf_symbols", full_addr, sym.st_size,
                   ItaniumDemangle(name, sink->data_source()));
@@ -960,8 +972,7 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
               }
             }
 
-            if (capstone_available && disassemble &&
-                ELF64_ST_TYPE(sym.st_info) == STT_FUNC) {
+            if (can_disassemble && ELF64_ST_TYPE(sym.st_info) == STT_FUNC) {
               if (verbose_level > 1) {
                 printf("Disassembling function: %s\n", name.data());
               }
