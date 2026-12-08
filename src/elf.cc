@@ -511,6 +511,15 @@ bool ElfFile::Initialize() {
     section_string_index_ = section0.header().sh_link;
   }
 
+  size_t min_shentsize = is_64bit_ ? sizeof(Elf64_Shdr) : sizeof(Elf32_Shdr);
+  if (section_count_ > 0 && header_.e_shentsize < min_shentsize) {
+    THROWF("invalid ELF section header size: $0", header_.e_shentsize);
+  }
+  size_t min_phentsize = is_64bit_ ? sizeof(Elf64_Phdr) : sizeof(Elf32_Phdr);
+  if (header_.e_phnum > 0 && header_.e_phentsize < min_phentsize) {
+    THROWF("invalid ELF program header size: $0", header_.e_phentsize);
+  }
+
   header_region_ = GetRegion(0, header_.e_ehsize);
   section_headers_ = GetRegion(header_.e_shoff,
                                CheckedMul(header_.e_shentsize, section_count_));
