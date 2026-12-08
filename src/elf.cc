@@ -1216,7 +1216,6 @@ static void DoReadELFSegments(RangeSink* sink, ReportSegmentsBy report_by) {
                  elf.ReadSegment(i, &segment);
                  const auto& header = segment.header();
                  if (header.p_type != PT_TLS) continue;
-                 std::string name = "TLS";
                  sink->AddRange("elf_segment", "TLS", header.p_vaddr,
                                 header.p_memsz, segment.contents());
                }
