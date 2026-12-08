@@ -862,6 +862,17 @@ static bool ReadElfArchMode(const InputFile& file, cs_arch* arch,
   return capstone_available;
 }
 
+// On 32-bit ARM (AAELF32), bit 0 of st_value for STT_FUNC and STT_GNU_IFUNC
+// symbols encodes Thumb interworking state rather than part of the address.
+static uint64_t NormalizeSymbolValue(const ElfFile& elf, const Elf64_Sym& sym) {
+  uint8_t sym_type = ELF64_ST_TYPE(sym.st_info);
+  if (elf.header().e_machine == EM_ARM &&
+      (sym_type == STT_FUNC || sym_type == STT_GNU_IFUNC)) {
+    return sym.st_value & ~uint64_t{1};
+  }
+  return sym.st_value;
+}
+
 static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
                            SymbolTable* table, bool disassemble) {
   bool is_object = IsObjectFile(file.data());
@@ -921,20 +932,20 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
               name = name_storage;
             }
 
+            uint64_t sym_value = NormalizeSymbolValue(elf, sym);
             if (sym.st_shndx < SHN_LORESERVE) {
               ElfFile::Section symbol_section;
               elf.ReadSection(sym.st_shndx, &symbol_section);
               if (!(symbol_section.header().sh_flags & SHF_ALLOC)) {
-                uint64_t offset =
-                    symbol_section.header().sh_offset +
-                    (sym.st_value - symbol_section.header().sh_addr);
+                uint64_t offset = symbol_section.header().sh_offset +
+                                  (sym_value - symbol_section.header().sh_addr);
                 sink->AddFileRange("elf_symbols", name, offset, sym.st_size);
                 continue;
               }
             }
 
             uint64_t full_addr =
-                ToVMAddr(sym.st_value, index_base + sym.st_shndx, is_object);
+                ToVMAddr(sym_value, index_base + sym.st_shndx, is_object);
             if (sink && !(capstone_available && disassemble)) {
               sink->AddVMRangeAllowAlias(
                   "elf_symbols", full_addr, sym.st_size,
@@ -1000,8 +1011,8 @@ static void ReadELFSymbolTableEntries(const ElfFile& elf,
     if (has_strtab) {
       name = strtab_section.ReadString(sym.st_name);
     }
-    uint64_t full_addr =
-        ToVMAddr(sym.st_value, index_base + sym.st_shndx, is_object);
+    uint64_t full_addr = ToVMAddr(NormalizeSymbolValue(elf, sym),
+                                  index_base + sym.st_shndx, is_object);
 
     if (!name.empty()) {
       // Capture the trailing NULL.

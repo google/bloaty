@@ -1,0 +1,173 @@
+# Test that bit 0 (the AAELF32 Thumb interworking bit) is stripped from EM_ARM
+# STT_FUNC and STT_GNU_IFUNC symbols in both ReadELFSymbols and
+# ReadELFSymbolTableEntries, while leaving odd STT_OBJECT addresses and
+# non-ARM STT_FUNC addresses intact.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.arm.o
+# RUN: %bloaty %t.arm.o -d rawsymbols --raw-map --domain=vm | %FileCheck %s --check-prefix=ARM-VM
+# RUN: %bloaty %t.arm.o -d compileunits,rawsymbols --tsv --domain=vm -n 0 | %FileCheck %s --check-prefix=ARM-CU
+# RUN: %bloaty %t.arm.o -d rawsymbols --raw-map --domain=file | %FileCheck %s --check-prefix=ARM-FILE
+# RUN: %yaml2obj %s --docnum=2 -o %t.x86.o
+# RUN: %bloaty %t.x86.o -d rawsymbols --raw-map --domain=vm | %FileCheck %s --check-prefix=X86-VM
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+  - Type:            PT_LOAD
+    Flags:           [ PF_R ]
+    FirstSec:        .rodata
+    LastSec:         .rodata
+    VAddr:           0x2000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    AddressAlign:    0x4
+    Size:            0x18
+  - Name:            .rodata
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x2000
+    AddressAlign:    0x4
+    Size:            0x30
+  - Name:            .nonalloc_code
+    Type:            SHT_PROGBITS
+    Address:         0x0
+    AddressAlign:    0x4
+    Size:            0x30
+Symbols:
+  - Name:            thumb_a
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1001
+    Size:            0x8
+  - Name:            thumb_b
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1009
+    Size:            0x8
+  - Name:            thumb_ifunc
+    Type:            STT_GNU_IFUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1011
+    Size:            0x8
+  - Name:            odd_obj
+    Type:            STT_OBJECT
+    Section:         .rodata
+    Binding:         STB_GLOBAL
+    Value:           0x2001
+    Size:            0x4
+  - Name:            nonalloc_thumb
+    Type:            STT_FUNC
+    Section:         .nonalloc_code
+    Binding:         STB_GLOBAL
+    Value:           0x1
+    Size:            0x4
+DWARF:
+  debug_str:
+    - a.c
+    - b.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+            - Attribute:       DW_AT_high_pc
+              Form:            DW_FORM_data4
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0   # a.c
+            - Value:           0x1000
+            - Value:           0x8
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x4   # b.c
+            - Value:           0x1008
+            - Value:           0x10
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x30
+Symbols:
+  - Name:            odd_x86_func
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1001
+    Size:            0x4
+...
+
+# ARM-VM:      VM MAP:
+# ARM-VM:      1000-1008                 8             thumb_a
+# ARM-VM-NEXT: 1008-1010                 8             thumb_b
+# ARM-VM-NEXT: 1010-1018                 8             thumb_ifunc
+# ARM-VM:      2000-2001                 1             [section .rodata]
+# ARM-VM-NEXT: 2001-2005                 4             odd_obj
+# ARM-VM-NEXT: 2005-2030                43             [section .rodata]
+
+# ARM-CU:      compileunits	rawsymbols	vmsize	filesize
+# ARM-CU-NOT:  b.c	thumb_a
+# ARM-CU-NOT:  a.c	thumb_b
+# ARM-CU-DAG:  a.c	thumb_a	8	{{[0-9]+}}
+# ARM-CU-DAG:  b.c	thumb_b	8	{{[0-9]+}}
+# ARM-CU-DAG:  b.c	thumb_ifunc	8	{{[0-9]+}}
+
+# Non-alloc Thumb function starts at the section start (4 bytes), followed by
+# 44 unattributed bytes (not 1 + 4 + 43), and ReadELFSymbolTableEntries
+# attributes .symtab/.strtab entries to thumb_a/thumb_b/thumb_ifunc.
+# ARM-FILE:      FILE MAP:
+# ARM-FILE:      {{[0-9a-f]+}}-{{[0-9a-f]+}}                 4             nonalloc_thumb
+# ARM-FILE-NEXT: {{[0-9a-f]+}}-{{[0-9a-f]+}}                44             [section .nonalloc_code]
+# ARM-FILE-DAG:  16             thumb_a
+# ARM-FILE-DAG:  16             thumb_b
+# ARM-FILE-DAG:  16             thumb_ifunc
+
+# X86-VM:      1000-1001                 1             [section .text]
+# X86-VM-NEXT: 1001-1005                 4             odd_x86_func
