@@ -175,7 +175,7 @@ void ForEachVLQSegment(std::string_view* data,
     if (values_count >= 4) {
       if (source_file < 0 ||
           static_cast<size_t>(source_file) >= sources.size()) {
-        THROW("source map mapping references out-of-range source index");
+        THROWF("source index $0 out of range in source map", source_file);
       }
       segment_func(VlqSegment(col, values[0], sources[source_file], source_line,
                               source_col));
