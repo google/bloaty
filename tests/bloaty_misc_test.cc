@@ -77,3 +77,34 @@ TEST(UtilTest, ByteSwapSignedAndUnsigned) {
   EXPECT_EQ(bloaty::ByteSwap<int32_t>(static_cast<int32_t>(0x80000001u)),
             static_cast<int32_t>(0x01000080u));
 }
+
+TEST(NameMungerTest, EmptyFastPathAndRegexRewrite) {
+  bloaty::NameMunger empty;
+  EXPECT_TRUE(empty.IsEmpty());
+  std::string storage = "sentinel";
+  std::string_view empty_input = "unchanged_symbol";
+  std::string_view empty_result = empty.Munge(empty_input, &storage);
+  EXPECT_EQ(empty_result, empty_input);
+  EXPECT_EQ(empty_result.data(), empty_input.data());
+  EXPECT_EQ(storage, "sentinel");
+
+  bloaty::NameMunger munger;
+  munger.AddRegex("^foo_(.*)", "bar_\\1");
+  EXPECT_FALSE(munger.IsEmpty());
+
+  std::string_view first_match = munger.Munge("foo_test", &storage);
+  EXPECT_EQ(first_match, "bar_test");
+  EXPECT_EQ(first_match.data(), storage.data());
+  EXPECT_EQ(storage, "bar_test");
+
+  std::string_view non_match_input = "other";
+  std::string_view non_match = munger.Munge(non_match_input, &storage);
+  EXPECT_EQ(non_match, non_match_input);
+  EXPECT_EQ(non_match.data(), non_match_input.data());
+  EXPECT_EQ(storage, "bar_test");
+
+  std::string_view second_match = munger.Munge("foo_second", &storage);
+  EXPECT_EQ(second_match, "bar_second");
+  EXPECT_EQ(second_match.data(), storage.data());
+  EXPECT_EQ(storage, "bar_second");
+}
