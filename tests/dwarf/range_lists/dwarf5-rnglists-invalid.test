@@ -1,0 +1,185 @@
+# Test error handling for malformed DWARF v5 .debug_rnglists:
+# 1. Unknown DW_RLE_* entry kind (0x7f).
+# 2. DW_FORM_rnglistx multiply overflow (index * offset_size).
+# 3. DW_FORM_rnglistx add overflow (range_lists_base + index * offset_size).
+# 4. DWARF64 range_lists_base + offset add overflow.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.1.o
+# RUN: not %bloaty %t.1.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=UNKNOWN
+# RUN: %yaml2obj %s --docnum=2 -o %t.2.o
+# RUN: not %bloaty %t.2.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=MUL
+# RUN: %yaml2obj %s --docnum=3 -o %t.3.o
+# RUN: not %bloaty %t.3.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=ADD
+# RUN: %yaml2obj %s --docnum=4 -o %t.4.o
+# RUN: not %bloaty %t.4.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=D64
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+DWARF:
+  debug_str:
+    - bad.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_rnglists_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Lists:
+        - Content:         '7f00'
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x0c
+            - Value:           0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+DWARF:
+  debug_str:
+    - bad.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_rnglists_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_end_of_list
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x0c
+            - Value:           0x4000000000000000
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+DWARF:
+  debug_str:
+    - bad.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_rnglists_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_end_of_list
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x0c
+            - Value:           0x3fffffffffffffff
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+DWARF:
+  debug_str:
+    - bad.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_rnglists_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+  debug_rnglists:
+    - Format:          DWARF64
+      Version:         5
+      AddressSize:     8
+      Offsets:         [ 0xfffffffffffffff0 ]
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_end_of_list
+  debug_info:
+    - Format:          DWARF64
+      Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x14
+            - Value:           0x0
+...
+
+# UNKNOWN: bloaty: Unknown DWARF range list entry kind: 127
+# MUL:     bloaty: integer overflow in multiply
+# ADD:     bloaty: integer overflow in add
+# D64:     bloaty: integer overflow in add

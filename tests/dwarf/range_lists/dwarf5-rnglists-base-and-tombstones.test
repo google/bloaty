@@ -1,0 +1,354 @@
+# Test DWARF v5 .debug_rnglists base address (cu.low_pc()), tombstone/inversion
+# guards, explicit zero base invalidation, CU header field resets across CUs
+# (addr_base_, str_offsets_base_, range_lists_base_, low_pc_), TryReadPcPair
+# tombstone rejection, non-throwing TryToUint on OOB DW_AT_low_pc, and split
+# DWARF skeleton low_pc_ inheritance.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.1.o
+# RUN: %bloaty %t.1.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=MAIN
+# RUN: %yaml2obj %s --docnum=2 -o %t.2.o
+# RUN: %bloaty %t.2.o -d inlines --domain=vm | %FileCheck %s --check-prefix=HDR
+# RUN: mkdir -p %/t.split
+# RUN: cat %s | sed "s|__PWD__|%/t.split|" | %yaml2obj --docnum=3 -o %t.skel.o
+# RUN: %yaml2obj %s --docnum=4 -o %/t.split/unit.dwo
+# RUN: %bloaty %t.skel.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=SPLIT
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0xe0
+DWARF:
+  debug_str:
+    - cu1.c   # 0x00
+    - cu2.c   # 0x06
+    - dead.c  # 0x0c
+  debug_str_offsets:
+    # Header is 8 bytes: index 0 at 0x08 (cu2.c), index 1 at 0x0c (cu1.c).
+    - Offsets:
+        - 0x06
+        - 0x00
+  debug_addr:
+    # Header is 8 bytes: entry 0 at 0x08, entry 1 at 0x0c, ...
+    - Version:         5
+      AddressSize:     4
+      Entries:
+        - Address:         0x10b0      # 0x08 (CU2 base=0 -> idx 2)
+        - Address:         0xfffffffe  # 0x0c (CU1 base=0x0c -> idx 0, -2 tombstone)
+        - Address:         0x0         # 0x10 (CU1 base=0x0c -> idx 1, 0 tombstone)
+        - Address:         0x1010      # 0x14 (CU1 base=0x0c -> idx 2)
+        - Address:         0x1020      # 0x18 (CU1 base=0x0c -> idx 3)
+        - Address:         0x1040      # 0x1c (CU1 base=0x0c -> idx 4)
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     4
+      # Header is 12 bytes (0x0c); 2 offset entries occupy 0x0c..0x14.
+      # List 0 (at 0x14, 7 bytes): offset_pair(0x20, 0x30) + startx_length(2, 0x10) + end.
+      # Offsets[0] at 0x0c = 0x14 (CU2: rnglists_base=0, idx=3 -> 0x00+0x14=0x14).
+      # Offsets[1] at 0x10 = 0x0b (CU1: rnglists_base=0x10, idx=0 -> 0x10+0x0b=0x1b).
+      Offsets:         [ 0x14, 0x0b ]
+      Lists:
+        - Entries:
+            # Ignored because CU2 omitted DW_AT_low_pc (reset to 0 -> invalid base;
+            # would cover [0x1020, 0x1030) if CU1's low_pc=0x1000 leaked).
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x20, 0x30 ]
+            # Uses addr_base=0 -> index 2 (0x08) = 0x10b0 -> [0x10b0, 0x10c0).
+            - Operator:        DW_RLE_startx_length
+              Values:          [ 0x2, 0x10 ]
+            - Operator:        DW_RLE_end_of_list
+        - Entries:
+            # Uses CU1 low_pc (0x1000), NOT addr_base (0x0c) -> [0x1000, 0x1010).
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x0, 0x10 ]
+            # Valid startx_endx: [0x1010, 0x1020).
+            - Operator:        DW_RLE_startx_endx
+              Values:          [ 0x2, 0x3 ]
+            # Inverted startx_endx: ignored.
+            - Operator:        DW_RLE_startx_endx
+              Values:          [ 0x4, 0x3 ]
+            # -2 tombstone startx_length: ignored.
+            - Operator:        DW_RLE_startx_length
+              Values:          [ 0x0, 0x20 ]
+            # Inverted start_end: ignored.
+            - Operator:        DW_RLE_start_end
+              Values:          [ 0x1040, 0x1020 ]
+            # Valid start_length (after 32B gap): [0x1040, 0x1050).
+            - Operator:        DW_RLE_start_length
+              Values:          [ 0x1040, 0x10 ]
+            # Overflowing start_length: ignored.
+            - Operator:        DW_RLE_start_length
+              Values:          [ 0x1050, 0xfffffffffffff500 ]
+            # -2 tombstone base_address invalidates offset_pair.
+            - Operator:        DW_RLE_base_address
+              Values:          [ 0xfffffffe ]
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x1052, 0x1062 ]
+            # Explicit zero base_address invalidates offset_pair.
+            - Operator:        DW_RLE_base_address
+              Values:          [ 0x0 ]
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x1050, 0x1060 ]
+            # Explicit zero base_addressx invalidates offset_pair.
+            - Operator:        DW_RLE_base_addressx
+              Values:          [ 0x1 ]
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x1060, 0x1070 ]
+            # Valid base_address restores attribution: [0x1080, 0x1090).
+            - Operator:        DW_RLE_base_address
+              Values:          [ 0x1080 ]
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x0, 0x10 ]
+            - Operator:        DW_RLE_end_of_list
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strx
+            - Attribute:       DW_AT_str_offsets_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_addr_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_rnglists_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+        - Code:            0x2
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strx
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_rnglistx
+        - Code:            0x3
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+            - Attribute:       DW_AT_high_pc
+              Form:            DW_FORM_data4
+  debug_info:
+    # CU1: sets all four base/low_pc fields to non-zero values.
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0     # str_offsets_base(0x0c) + 0 -> cu1.c
+            - Value:           0x0c    # str_offsets_base
+            - Value:           0x0c    # addr_base
+            - Value:           0x10    # rnglists_base
+            - Value:           0x1000  # low_pc
+            - Value:           0x0     # rnglistx -> List 1
+    # CU2: omits all four base/low_pc attributes; all must reset to 0.
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x2     # str_offsets_base(0) + 2*4=0x08 -> cu2.c
+            - Value:           0x3     # rnglists_base(0) + 3*4=0x0c -> List 0
+    # CU3: TryReadPcPair rejects -2 tombstone and unmapped low_pc == 0.
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x3
+          Values:
+            - Value:           0x0c        # dead.c
+            - Value:           0xfffffffe  # -2 tombstone
+            - Value:           0x2000
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x3
+          Values:
+            - Value:           0x0c        # dead.c
+            - Value:           0x0         # unmapped VMA 0x0
+            - Value:           0x10a0
+...
+
+--- !ELF
+# CU header scan with out-of-bounds DW_FORM_addrx DW_AT_low_pc must not throw
+# via TryToUint when scanning CUs for -d inlines.
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x10
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    Content:         '00'
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addrx
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x99
+...
+
+--- !ELF
+# Skeleton CU providing DW_AT_low_pc = 0x2000 for split full CU in unit.dwo.
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x2000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x2000
+    Size:            0x30
+DWARF:
+  debug_str:
+    - unit.dwo
+    - __PWD__
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_skeleton_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_comp_dir
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_GNU_dwo_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+  debug_info:
+    - Version:         5
+      UnitType:        0x04  # DW_UT_skeleton
+      DwoID:           0x1122334455667788
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x9
+            - Value:           0x0
+            - Value:           0x2000
+...
+
+--- !ELF
+# Split full CU omitting DW_AT_low_pc; inherits skeleton's 0x2000 base.
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+DWARF:
+  debug_str:
+    - split.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_ranges
+              Form:            DW_FORM_sec_offset
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_offset_pair
+              Values:          [ 0x0, 0x10 ]
+            - Operator:        DW_RLE_end_of_list
+  debug_info:
+    - Version:         5
+      UnitType:        0x05  # DW_UT_split_compile
+      DwoID:           0x1122334455667788
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x10
+...
+
+# MAIN:      VM MAP:
+# MAIN:      1000-1020                32             cu1.c
+# MAIN-NEXT: 1020-1040                32             [section .text]
+# MAIN-NEXT: 1040-1050                16             cu1.c
+# MAIN-NEXT: 1050-1080                48             [section .text]
+# MAIN-NEXT: 1080-1090                16             cu1.c
+# MAIN-NEXT: 1090-10b0                32             [section .text]
+# MAIN-NEXT: 10b0-10c0                16             cu2.c
+# MAIN-NEXT: 10c0-10e0                32             [section .text]
+
+# HDR: [section .text]
+
+# SPLIT:      VM MAP:
+# SPLIT:      2000-2010                16             split.c
+# SPLIT-NEXT: 2010-2030                32             [section .text]
