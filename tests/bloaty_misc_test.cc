@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <string_view>
+
 #include "test.h"
+#include "util.h"
 
 TEST_F(BloatyTest, NoSections) { RunBloaty({"bloaty", "01-no-sections.bin"}); }
 
@@ -52,4 +55,12 @@ TEST_F(BloatyTest, MultiThreaded) {
   }
   RunBloaty(args);  // Heavily multithreaded test.
   EXPECT_EQ(top_row_->size.file, file_size * 100);
+}
+
+TEST(UtilTest, ReadUntilEmpty) {
+  std::string_view null_empty;
+  ASSERT_EQ(null_empty.data(), nullptr);
+  EXPECT_TRUE(bloaty::ReadUntil(&null_empty, '\0').empty());
+  EXPECT_THROW(bloaty::ReadUntilConsuming(&null_empty, '"'), bloaty::Error);
+  EXPECT_THROW(bloaty::ReadNullTerminated(&null_empty), bloaty::Error);
 }
