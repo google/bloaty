@@ -154,7 +154,7 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size) {
   } else {
     // Dwarf V5 and beyond.
     //
-    auto readPath = [&](DwarfForm form) {
+    auto readPath = [&](uint32_t form) {
       switch (form) {
         case DW_FORM_string:
           return ReadNullTerminated(&data);
@@ -168,13 +168,11 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size) {
     };
 
     auto readEntryFormats = [&]() {
-      std::vector<std::pair<DwarfLineNumberContentType, DwarfForm>>
-          entryFormats;
+      std::vector<std::pair<uint32_t, uint32_t>> entryFormats;
       auto formatCount = ReadFixed<uint8_t>(&data);
       for (uint8_t i = 0; i < formatCount; ++i) {
-        auto type = static_cast<DwarfLineNumberContentType>(
-            ReadLEB128<uint32_t>(&data));
-        auto form = static_cast<DwarfForm>(ReadLEB128<uint32_t>(&data));
+        auto type = ReadLEB128<uint32_t>(&data);
+        auto form = ReadLEB128<uint32_t>(&data);
         entryFormats.emplace_back(type, form);
       }
       return entryFormats;
