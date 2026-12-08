@@ -19,12 +19,15 @@ using string_view = std::string_view;
 namespace bloaty {
 namespace dwarf {
 
-// uint64/32 max is a tombstone value added by https://reviews.llvm.org/D81784.
+// Max and max-1 are tombstone values added by https://reviews.llvm.org/D81784
+// (max is used in .debug_info/.debug_line/.debug_addr/.debug_rnglists; max-1
+// is used in .debug_ranges/.debug_loc where max is the base-address selection
+// sentinel).
 bool IsValidDwarfAddress(uint64_t addr, uint8_t address_size) {
   if (addr == 0) return false;
-  if (address_size == 4 && addr == std::numeric_limits<uint32_t>::max())
+  if (address_size == 4 && addr >= std::numeric_limits<uint32_t>::max() - 1)
     return false;
-  if (address_size == 8 && addr == std::numeric_limits<uint64_t>::max())
+  if (address_size == 8 && addr >= std::numeric_limits<uint64_t>::max() - 1)
     return false;
   return true;
 }
