@@ -17,6 +17,7 @@
 
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 
 #include "absl/numeric/int128.h"
 #include "absl/strings/substitute.h"
@@ -138,7 +139,8 @@ constexpr T _BS(T val) {
 // Byte swaps the given integer, and returns the byte-swapped value.
 template <class T>
 constexpr T ByteSwap(T val) {
-  return _BS<sizeof(T)>(val);
+  using Unsigned = std::make_unsigned_t<T>;
+  return static_cast<T>(_BS<sizeof(T)>(static_cast<Unsigned>(val)));
 }
 
 template <class T, size_t N = sizeof(T)>
