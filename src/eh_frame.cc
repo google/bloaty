@@ -212,7 +212,12 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
         aug_string.remove_prefix(1);
       }
     } else {
-      auto iter = cie_map.find(entry.data() - id - 4);
+      // entry.data() sits immediately after the 4-byte CIE pointer field.
+      size_t id_offset = static_cast<size_t>(entry.data() - data.data()) - 4;
+      if (id > id_offset) {
+        THROW("Couldn't find CIE for FDE");
+      }
+      auto iter = cie_map.find(data.data() + (id_offset - id));
       if (iter == cie_map.end()) {
         THROW("Couldn't find CIE for FDE");
       }
