@@ -178,6 +178,7 @@ class RangeMap {
 
   template <class T>
   void CheckConsistency(T iter) const {
+    (void)iter;
     assert(iter->first + iter->second.size > iter->first);
     assert(iter == mappings_.begin() ||
            RangeEnd(std::prev(iter)) <= iter->first);

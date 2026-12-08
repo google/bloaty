@@ -16,7 +16,6 @@
 #include <string_view>
 
 #include "absl/strings/ascii.h"
-#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
@@ -173,8 +172,6 @@ std::string DisassembleFunction(const DisassemblyInfo& info) {
 
   for (size_t i = 0; i < count; i++) {
     cs_insn* in = insn + i;
-    std::string bytes = absl::BytesToHexString(
-        string_view(reinterpret_cast<const char*>(in->bytes), in->size));
     string_view mnemonic(in->mnemonic);
     std::string op_str(in->op_str);
     std::string match;
