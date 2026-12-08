@@ -1,0 +1,35 @@
+# Reject ELF files with undersized e_shentsize or e_phentsize when the
+# corresponding header count is non-zero, preventing overlapping header loops.
+
+# RUN: %yaml2obj --docnum=1 %s -o %t.sh.o
+# RUN: not %bloaty %t.sh.o -d sections 2>&1 | %FileCheck --check-prefix=SH %s
+# SH: bloaty: invalid ELF section header size: 0
+
+# RUN: %yaml2obj --docnum=2 %s -o %t.ph.o
+# RUN: not %bloaty %t.ph.o -d segments 2>&1 | %FileCheck --check-prefix=PH %s
+# PH: bloaty: invalid ELF program header size: 0
+
+# Doc 1: ELF32 with e_shentsize=0 and a large e_shnum.
+--- !ELF
+FileHeader:
+  Class:      ELFCLASS32
+  Data:       ELFDATA2LSB
+  Type:       ET_REL
+  Machine:    EM_386
+  EShEntSize: 0
+  EShNum:     65498
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Size: 4
+
+# Doc 2: ELF64 with e_phentsize=0 and 1 program header.
+--- !ELF
+FileHeader:
+  Class:      ELFCLASS64
+  Data:       ELFDATA2LSB
+  Type:       ET_EXEC
+  Machine:    EM_X86_64
+  EPhEntSize: 0
+ProgramHeaders:
+  - Type: PT_LOAD
