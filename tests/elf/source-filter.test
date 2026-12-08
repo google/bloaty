@@ -1,0 +1,59 @@
+# Test that --source-filter prints the omitted-size summary footer across
+# --domain=both, --domain=file, and --domain=vm, and omits it when unfiltered.
+#
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=both | %FileCheck %s --check-prefix=BOTH
+# RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=file | %FileCheck %s --check-prefix=FILE
+# RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=VM
+# RUN: %bloaty %t.o -d rawsymbols --domain=both | %FileCheck %s --check-prefix=UNFILTERED
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    AddressAlign:    0x10
+    Size:            0x40
+Symbols:
+  - Name:            keep
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1000
+    Size:            0x10
+  - Name:            drop_me
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1010
+    Size:            0x30
+...
+
+# BOTH: keep
+# BOTH-NOT: drop_me
+# BOTH: Filtering enabled (source_filter); omitted file = {{[^,]+}}, vm = {{.+}} of entries
+
+# FILE: keep
+# FILE-NOT: drop_me
+# FILE: Filtering enabled (source_filter); omitted {{[0-9.]+[A-Za-z]*}} of entries
+
+# VM: keep
+# VM-NOT: drop_me
+# VM: Filtering enabled (source_filter); omitted 48 of entries
+
+# UNFILTERED: drop_me
+# UNFILTERED: keep
+# UNFILTERED-NOT: Filtering enabled
