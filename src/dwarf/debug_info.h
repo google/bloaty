@@ -49,6 +49,7 @@
 #define BLOATY_DWARF_DEBUG_INFO_H_
 
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 
@@ -261,6 +262,7 @@ class CU {
   uint64_t addr_base() const { return addr_base_; }
   uint64_t str_offsets_base() const { return str_offsets_base_; }
   uint64_t range_lists_base() const { return range_lists_base_; }
+  uint64_t low_pc() const { return low_pc_; }
   const AbbrevTable& unit_abbrev() const { return *unit_abbrev_; }
 
   void AddIndirectString(std::string_view range) const {
@@ -308,6 +310,7 @@ class CU {
   uint64_t addr_base_ = 0;
   uint64_t str_offsets_base_ = 0;
   uint64_t range_lists_base_ = 0;
+  uint64_t low_pc_ = 0;
 
   std::function<void(std::string_view)> strp_callback_;
 };
@@ -336,19 +339,31 @@ class DIEReader {
   int depth_ = 0;
 };
 
-inline uint64_t ReadIndirectAddress(const CU& cu, uint64_t val) {
+inline std::optional<uint64_t> TryReadIndirectAddress(const CU& cu,
+                                                      uint64_t val) {
   std::string_view addrs = cu.skeleton().dwarf().debug_addr;
   uint64_t base = cu.skeleton().addr_base();
-  switch (cu.unit_sizes().address_size()) {
-    case 4:
-      SkipBytes((val * 4) + base, &addrs);
-      return ReadFixed<uint32_t>(&addrs);
-    case 8:
-      SkipBytes((val * 8) + base, &addrs);
-      return ReadFixed<uint64_t>(&addrs);
-    default:
-      BLOATY_UNREACHABLE();
+  uint8_t addr_size = cu.unit_sizes().address_size();
+  if (addr_size != 4 && addr_size != 8) {
+    return std::nullopt;
   }
+  if (base > addrs.size() || val >= (addrs.size() - base) / addr_size) {
+    return std::nullopt;
+  }
+  size_t offset = static_cast<size_t>(base + val * addr_size);
+  addrs.remove_prefix(offset);
+  if (addr_size == 4) {
+    return ReadFixed<uint32_t>(&addrs);
+  }
+  return ReadFixed<uint64_t>(&addrs);
+}
+
+inline uint64_t ReadIndirectAddress(const CU& cu, uint64_t val) {
+  std::optional<uint64_t> addr = TryReadIndirectAddress(cu, val);
+  if (!addr) {
+    THROW("indirect address offset out of bounds");
+  }
+  return *addr;
 }
 
 // Reads all attributes for this DIE, calling the given function for each one.

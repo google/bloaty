@@ -186,10 +186,6 @@ void CU::ReadHeader(string_view entire_unit, string_view data,
 
   data_ = data;
   ReadTopLevelDIE(reader);
-
-  if (reader.skeleton_ && reader.skeleton_->dwo_id_ == dwo_id_) {
-    skeleton_ = reader.skeleton_;
-  }
 }
 
 // Read the root-level DIE in order to populate some member variables on which
@@ -203,6 +199,10 @@ void CU::ReadTopLevelDIE(InfoReader& reader) {
   }
   std::optional<uint64_t> stmt_list;
   unit_name_.clear();
+  addr_base_ = 0;
+  str_offsets_base_ = 0;
+  range_lists_base_ = 0;
+  low_pc_ = 0;
 
   // First pass: Parse base addresses that other attributes may depend on.
   // Specifically, DW_AT_str_offsets_base must be parsed before DW_AT_name
@@ -239,13 +239,23 @@ void CU::ReadTopLevelDIE(InfoReader& reader) {
         }
       });
 
-  // Second pass: Parse DW_AT_name after base addresses are set.
+  if (reader.skeleton_ && reader.skeleton_->dwo_id_ == dwo_id_) {
+    skeleton_ = reader.skeleton_;
+    low_pc_ = skeleton_->low_pc_;
+  }
+
+  // Second pass: Parse DW_AT_name and DW_AT_low_pc after base addresses and
+  // skeleton_ are set.
   die_reader = GetDIEReader();
   abbrev = die_reader.ReadCode(*this);
   die_reader.ReadAttributes(
       *this, abbrev, [this](uint16_t tag, dwarf::AttrValue value) {
         if (tag == DW_AT_name && value.IsString()) {
           unit_name_ = std::string(value.GetString(*this));
+        } else if (tag == DW_AT_low_pc) {
+          if (auto uint = value.TryToUint(*this)) {
+            low_pc_ = *uint;
+          }
         }
       });
 
