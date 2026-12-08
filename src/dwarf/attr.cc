@@ -47,6 +47,16 @@ std::optional<uint64_t> AttrValue::ToUint(const CU& cu) const {
   return std::nullopt;
 }
 
+std::optional<uint64_t> AttrValue::TryToUint(const CU& cu) const {
+  if (type_ == Type::kUnresolvedUint) {
+    return TryReadIndirectAddress(cu, uint_);
+  }
+  if (type_ == Type::kUnresolvedString) {
+    return std::nullopt;
+  }
+  return ToUint(cu);
+}
+
 uint64_t AttrValue::GetUint(const CU& cu) const {
   if (type_ == Type::kUnresolvedUint) {
     return ResolveIndirectAddress(cu);
