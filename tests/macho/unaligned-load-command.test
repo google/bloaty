@@ -1,0 +1,40 @@
+# Parse Mach-O load commands at unaligned offsets without alignment UB.
+
+# RUN: %yaml2obj %s -o %t.binary
+# RUN: %bloaty %t.binary -d segments 2>&1 | %FileCheck --implicit-check-not="runtime error:" %s
+
+# CHECK:      0.0% 0 100.0% 4.00Ki __TEXT
+# CHECK-NEXT: 100.0% 137 0.0% 0 [Mach-O Headers]
+# CHECK-NEXT: 100.0% 137 100.0% 4.00Ki TOTAL
+
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic:      0xFEEDFACF
+  cputype:    0x01000007
+  cpusubtype: 0x00000003
+  filetype:   0x00000002
+  ncmds:      3
+  sizeofcmds: 105
+  flags:      0x00000000
+  reserved:   0x00000000
+LoadCommands:
+  # 9-byte unknown command leaves LC_UUID at offset 41 (41 % 4 == 1) and
+  # LC_SEGMENT_64 at offset 65 (65 % 8 == 1).
+  - cmd:          0x0000FFFF
+    cmdsize:      9
+    PayloadBytes: [0x00]
+  - cmd:          LC_UUID
+    cmdsize:      24
+    uuid:         00112233-4455-6677-8899-AABBCCDDEEFF
+  - cmd:          LC_SEGMENT_64
+    cmdsize:      72
+    segname:      __TEXT
+    vmaddr:       0x100000000
+    vmsize:       4096
+    fileoff:      0
+    filesize:     0
+    maxprot:      7
+    initprot:     5
+    nsects:       0
+    flags:        0
