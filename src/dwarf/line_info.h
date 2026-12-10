@@ -98,9 +98,9 @@ class LineInfoReader {
   // Whether we are in a "shadow" part of the bytecode program.  Sometimes
   // parts of the line info program make it into the final binary even though
   // the corresponding code was stripped.  We can tell when this happened by
-  // looking for DW_LNE_set_address ops where the operand is 0.  This
-  // indicates that a relocation for that argument never got applied, which
-  // probably means that the code got stripped.
+  // looking for DW_LNE_set_address ops whose operand is a linker tombstone
+  // (0, -1, or -2 via IsValidDwarfAddress).  This indicates that the code
+  // was stripped or discarded by the linker.
   //
   // While this is true, we don't yield any LineInfo entries, because the
   // "address" value is garbage.
