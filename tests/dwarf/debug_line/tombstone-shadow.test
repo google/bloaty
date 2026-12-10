@@ -1,0 +1,237 @@
+# Test that DW_LNE_set_address shadows 0, -1, and -2 linker tombstones on both
+# 32-bit and 64-bit ELF targets (including uint64_t wraparound into .text), and
+# that a shadowed DW_LNE_end_sequence does not leak end_sequence state into the
+# following live sequence.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.32.o
+# RUN: %bloaty -v %t.32.o -d inlines --raw-map --domain=vm 2>&1 | %FileCheck %s --check-prefix=ELF32
+# RUN: %yaml2obj %s --docnum=2 -o %t.64.o
+# RUN: %bloaty -v %t.64.o -d inlines --raw-map --domain=vm 2>&1 | %FileCheck %s --check-prefix=ELF64
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x80
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+  debug_line:
+    - Version:         4
+      MinInstLength:   1
+      MaxOpsPerInst:   1
+      DefaultIsStmt:   1
+      LineBase:        0xfb
+      LineRange:       14
+      OpcodeBase:      13
+      StandardOpcodeLengths: [ 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1 ]
+      IncludeDirs:     []
+      Files:
+        - Name:            live.c
+          DirIdx:          0
+          ModTime:         0
+          Length:          0
+      Opcodes:
+        # Shadowed sequence starting at 0 (advances into 0x1000..0x1010 if unshadowed).
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          5
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x0
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x1000
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Live sequence directly after the 0x0 sequence so an end_sequence leak
+        # is caught independently of -1/-2 shadowing.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          5
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1020
+        - Opcode:          DW_LNS_advance_line
+          SData:           9
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Shadowed sequence starting at -1 (0xffffffff).
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          5
+          SubOpcode:       DW_LNE_set_address
+          Data:            0xffffffff
+        - Opcode:          DW_LNS_advance_line
+          SData:           19
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Shadowed sequence starting at -2 (0xfffffffe).
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          5
+          SubOpcode:       DW_LNE_set_address
+          Data:            0xfffffffe
+        - Opcode:          DW_LNS_advance_line
+          SData:           29
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Live sequence at [0x1050, 0x1060), line resets to 1 + 39 = 40.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          5
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1050
+        - Opcode:          DW_LNS_advance_line
+          SData:           39
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x50
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+  debug_line:
+    - Version:         4
+      MinInstLength:   1
+      MaxOpsPerInst:   1
+      DefaultIsStmt:   1
+      LineBase:        0xfb
+      LineRange:       14
+      OpcodeBase:      13
+      StandardOpcodeLengths: [ 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1 ]
+      IncludeDirs:     []
+      Files:
+        - Name:            live.c
+          DirIdx:          0
+          ModTime:         0
+          Length:          0
+      Opcodes:
+        # Shadowed -1: 0xffffffffffffffff + 0x1001 wraps uint64_t to 0x1000.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0xffffffffffffffff
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x1001
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x20
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Shadowed -2: 0xfffffffffffffffe + 0x1022 wraps uint64_t to 0x1020.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0xfffffffffffffffe
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x1022
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x20
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Live sequence at [0x1040, 0x1050), line resets to 1 + 9 = 10.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1040
+        - Opcode:          DW_LNS_advance_line
+          SData:           9
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+...
+
+# ELF32-NOT:  extends beyond base map
+# ELF32:      VM MAP:
+# ELF32:      1000-1020                32             [section .text]
+# ELF32-NEXT: 1020-1030                16             live.c:10
+# ELF32-NEXT: 1030-1050                32             [section .text]
+# ELF32-NEXT: 1050-1060                16             live.c:40
+# ELF32-NEXT: 1060-1080                32             [section .text]
+
+# ELF64-NOT:  extends beyond base map
+# ELF64:      VM MAP:
+# ELF64:      1000-1040                64             [section .text]
+# ELF64-NEXT: 1040-1050                16             live.c:10

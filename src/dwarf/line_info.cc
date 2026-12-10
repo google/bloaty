@@ -340,13 +340,14 @@ bool LineInfoReader::ReadLineInfo() {
           uint8_t extended_op = ReadFixed<uint8_t>(&data);
           switch (extended_op) {
             case DW_LNE_end_sequence: {
-              // Preserve address and set end_sequence, but reset everything
-              // else.
+              // Preserve address and set end_sequence when emitting a live row;
+              // otherwise reset the entire state machine including address and
+              // stay shadowed until the next valid DW_LNE_set_address.
               uint64_t addr = info_.address;
               ResetLineInfo();
-              info_.address = addr;
-              info_.end_sequence = true;
               if (!shadow_) {
+                info_.address = addr;
+                info_.end_sequence = true;
                 remaining_ = data;
                 return true;
               }
@@ -355,7 +356,8 @@ bool LineInfoReader::ReadLineInfo() {
             case DW_LNE_set_address:
               info_.address = sizes_.ReadAddress(&data);
               info_.op_index = 0;
-              shadow_ = (info_.address == 0);
+              shadow_ =
+                  !IsValidDwarfAddress(info_.address, sizes_.address_size());
               break;
             case DW_LNE_define_file: {
               FileName file_name;
