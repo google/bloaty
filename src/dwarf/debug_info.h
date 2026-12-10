@@ -366,6 +366,18 @@ inline uint64_t ReadIndirectAddress(const CU& cu, uint64_t val) {
   return *addr;
 }
 
+inline std::string_view ReadIndexedString(const File& dwarf,
+                                          const CompilationUnitSizes& sizes,
+                                          uint64_t str_offsets_base,
+                                          uint64_t index) {
+  std::string_view offsets = dwarf.debug_str_offsets;
+  uint64_t entry_size = sizes.dwarf64() ? 8 : 4;
+  SkipBytes(CheckedAdd(str_offsets_base, CheckedMul(index, entry_size)),
+            &offsets);
+  uint64_t str_offset = sizes.ReadDWARFOffset(&offsets);
+  return ReadDebugStrEntry(dwarf.debug_str, str_offset);
+}
+
 // Reads all attributes for this DIE, calling the given function for each one.
 template <class T>
 void DIEReader::ReadAttributes(const CU& cu, const AbbrevTable::Abbrev* abbrev,
