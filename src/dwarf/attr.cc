@@ -117,17 +117,8 @@ string_view AttrValue::ReadIndirectLineString(const CU& cu, string_view* data) {
 }
 
 string_view AttrValue::ResolveDoubleIndirectString(const CU& cu) const {
-  uint64_t ofs = uint_;
-  string_view offsets = cu.dwarf().debug_str_offsets;
-  uint64_t ofs2;
-  if (cu.unit_sizes().dwarf64()) {
-    SkipBytes((ofs * 8) + cu.str_offsets_base(), &offsets);
-    ofs2 = ReadFixed<uint64_t>(&offsets);
-  } else {
-    SkipBytes((ofs * 4) + cu.str_offsets_base(), &offsets);
-    ofs2 = ReadFixed<uint32_t>(&offsets);
-  }
-  string_view ret = ReadDebugStrEntry(cu.dwarf().debug_str, ofs2);
+  string_view ret = ReadIndexedString(cu.dwarf(), cu.unit_sizes(),
+                                      cu.str_offsets_base(), uint_);
   cu.AddIndirectString(ret);
   return ret;
 }
