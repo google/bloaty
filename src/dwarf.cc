@@ -21,6 +21,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stack>
 #include <string_view>
 #include <unordered_map>
@@ -334,10 +335,19 @@ void ReadGeneralDIEAttr(uint16_t tag, dwarf::AttrValue val, const dwarf::CU& cu,
       }
       break;
     case DW_AT_location:
-      if (val.IsString()) {
-        die->location_string = val.GetString(cu);
-      } else if (val.form() == DW_FORM_sec_offset) {
-        die->location_uint64 = val.GetUint(cu);
+      switch (val.form()) {
+        case DW_FORM_exprloc:
+        case DW_FORM_block:
+        case DW_FORM_block1:
+        case DW_FORM_block2:
+        case DW_FORM_block4:
+          die->location_string = val.GetString(cu);
+          break;
+        case DW_FORM_sec_offset:
+          die->location_uint64 = val.GetUint(cu);
+          break;
+        default:
+          break;
       }
       break;
     case DW_AT_low_pc:
@@ -425,6 +435,53 @@ void TryReadPcPair(const dwarf::CU& cu, const GeneralDIE& die,
   sink->AddVMRangeIgnoreDuplicate("dwarf_pcpair", addr, size, cu.unit_name());
 }
 
+// Returns the resolved address for a (DW_OP_addr | DW_OP_addrx |
+// DW_OP_GNU_addr_index) [DW_OP_plus_uconst] expression, or std::nullopt.
+static std::optional<uint64_t> ParseStaticAddressLocation(
+    const dwarf::CU& cu, string_view location) {
+  if (location.empty()) {
+    return std::nullopt;
+  }
+  bool is_indirect = false;
+  uint64_t raw = 0;
+  switch (ReadFixed<uint8_t>(&location)) {
+    case DW_OP_addr:
+      // TODO(haberman): endian?
+      raw = cu.unit_sizes().ReadAddress(&location);
+      break;
+    case DW_OP_addrx:
+    case DW_OP_GNU_addr_index:
+      raw = dwarf::ReadLEB128<uint64_t>(&location);
+      is_indirect = true;
+      break;
+    default:
+      return std::nullopt;
+  }
+
+  uint64_t plus_offset = 0;
+  if (!location.empty()) {
+    // Reject unhandled trailing opcodes (e.g. DW_OP_stack_value).
+    if (ReadFixed<uint8_t>(&location) != DW_OP_plus_uconst) {
+      return std::nullopt;
+    }
+    plus_offset = dwarf::ReadLEB128<uint64_t>(&location);
+    if (!location.empty()) {
+      return std::nullopt;
+    }
+  }
+
+  uint64_t addr = is_indirect ? dwarf::ReadIndirectAddress(cu, raw) : raw;
+  // Check both base and sum: a tombstone base (0, -1, -2) plus an offset must
+  // not become live, and a valid base plus an offset must not overflow or land
+  // on a tombstone.
+  if (!cu.IsValidDwarfAddress(addr) ||
+      plus_offset > cu.unit_sizes().MaxAddress() - addr ||
+      !cu.IsValidDwarfAddress(addr + plus_offset)) {
+    return std::nullopt;
+  }
+  return addr + plus_offset;
+}
+
 // To view DIEs for a given file, try:
 //   readelf --debug-dump=info foo.bin
 void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
@@ -434,20 +491,8 @@ void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
   // Sometimes the DIE has a "location", which gives the location as an address.
   // This parses a very small subset of the overall DWARF expression grammar.
   if (die.location_string) {
-    string_view location = *die.location_string;
-    if (location.size() == cu.unit_sizes().address_size() + 1 &&
-        location[0] == DW_OP_addr) {
-      location.remove_prefix(1);
-      uint64_t addr;
-      // TODO(haberman): endian?
-      if (cu.unit_sizes().address_size() == 4) {
-        addr = ReadFixed<uint32_t>(&location);
-      } else if (cu.unit_sizes().address_size() == 8) {
-        addr = ReadFixed<uint64_t>(&location);
-      } else {
-        BLOATY_UNREACHABLE();
-      }
-
+    if (auto parsed = ParseStaticAddressLocation(cu, *die.location_string)) {
+      uint64_t addr = *parsed;
       // Unfortunately the location doesn't include a size, so we look that part
       // up in the symbol map.
       uint64_t size;

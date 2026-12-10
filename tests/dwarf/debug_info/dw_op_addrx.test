@@ -1,0 +1,401 @@
+# Test DW_OP_addr, DW_OP_addrx, DW_OP_GNU_addr_index, and DW_OP_plus_uconst
+# location expressions in DW_AT_location, including 32-bit and 64-bit tombstone
+# rejection, deferred indirect-address lookup for trailing DW_OP_stack_value,
+# DWARF v3 DW_FORM_data4 loclistptr offsets not misparsed as opcodes,
+# overflowing DW_OP_addrx index rejection, and truncated DW_OP_addr rejection.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.1.o
+# RUN: %bloaty -v %t.1.o -d compileunits --raw-map --domain=vm 2>&1 | %FileCheck %s --check-prefix=LOC
+# RUN: %yaml2obj %s --docnum=2 -o %t.2.o
+# RUN: %bloaty %t.2.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=V3
+# RUN: %yaml2obj %s --docnum=3 -o %t.3.o
+# RUN: not %bloaty %t.3.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=OOB
+# RUN: %yaml2obj %s --docnum=4 -o %t.4.o
+# RUN: %bloaty -v %t.4.o -d compileunits --raw-map --domain=vm 2>&1 | %FileCheck %s --check-prefix=WRAP64
+# RUN: %yaml2obj %s --docnum=5 -o %t.5.o
+# RUN: not %bloaty %t.5.o -d compileunits 2>&1 | %FileCheck %s --check-prefix=TRUNC
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_R, PF_W ]
+    FirstSec:        .data
+    LastSec:         .data
+    VAddr:           0x2000
+    Align:           0x1000
+Sections:
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x2000
+    Size:            0xe0
+Symbols:
+  # 32-byte symbols (> 16) so RangeMap::Compress cannot fold a missing gap.
+  - { Name: v_addr,       Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2000, Size: 0x20 }
+  - { Name: v_addr_plus,  Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2020, Size: 0x20 }
+  - { Name: v_addrx,      Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2040, Size: 0x20 }
+  - { Name: v_gnu_idx,    Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2060, Size: 0x20 }
+  - { Name: v_addrx_plus, Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2080, Size: 0x20 }
+  - { Name: v_unclaimed,  Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x20a0, Size: 0x20 }
+  - { Name: v_stack,      Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x20c0, Size: 0x20 }
+DWARF:
+  debug_str:
+    - vars.c
+    - dead.c
+  debug_addr:
+    - Version:         5
+      AddressSize:     4
+      Entries:
+        - Address:         0x2040      # idx 0
+        - Address:         0x2060      # idx 1
+        - Address:         0x2078      # idx 2 (+ 0x8 = 0x2080)
+        - Address:         0x0         # idx 3 (tombstone 0)
+        - Address:         0xffffffff  # idx 4 (tombstone -1)
+        - Address:         0xfffffffe  # idx 5 (tombstone -2)
+        - Address:         0xfffffff0  # idx 6 (+ 0x0f = 0xffffffff tombstone)
+        - Address:         0x20c0      # idx 7 (followed by DW_OP_stack_value)
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_addr_base
+              Form:            DW_FORM_sec_offset
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_exprloc
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0   # vars.c
+            - Value:           0x8   # addr_base past 8-byte header
+        # Bare DW_OP_addr(0x2000)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0x03, 0x00, 0x20, 0x00, 0x00 ]
+        # DW_OP_addr(0x2018) + DW_OP_plus_uconst(0x08) -> 0x2020
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0x03, 0x18, 0x20, 0x00, 0x00, 0x23, 0x08 ]
+        # DW_OP_addrx(0) -> 0x2040
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x00 ]
+        # DW_OP_GNU_addr_index(1) -> 0x2060
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xfb, 0x01 ]
+        # DW_OP_addrx(2) + DW_OP_plus_uconst(0x08) -> 0x2080
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x02, 0x23, 0x08 ]
+        - AbbrCode:        0x0
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x7   # dead.c
+            - Value:           0x8
+        # Tombstone 0 + 0x20a0 (must not escape to v_unclaimed)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x03, 0x23, 0xa0, 0x41 ]
+        # Bare tombstone -1 (must not reach symbol lookup / -v warning)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x04 ]
+        # Bare tombstone -2 (must not reach symbol lookup / -v warning)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x05 ]
+        # Tombstone -1 + 0x20a1
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x04, 0x23, 0xa1, 0x41 ]
+        # Tombstone -2 + 0x20a2
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x05, 0x23, 0xa2, 0x41 ]
+        # Valid base 0xfffffff0 + 0x0f landing on tombstone 0xffffffff
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x06, 0x23, 0x0f ]
+        # DW_OP_addrx(7) + DW_OP_stack_value (non-storage constant, ignored)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x07, 0x9f ]
+        # DW_OP_addrx(99) + DW_OP_stack_value (OOB index, must not throw)
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x63, 0x9f ]
+        - AbbrCode:        0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_386
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_R, PF_W ]
+    FirstSec:        .data
+    LastSec:         .data
+    VAddr:           0x2000
+    Align:           0x1000
+Sections:
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x2000
+    Size:            0x30
+Symbols:
+  - { Name: g_v3, Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2000, Size: 0x10 }
+DWARF:
+  debug_str:
+    - v3.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_data4
+        - Code:            0x3
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_block1
+  debug_info:
+    - Version:         3
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+        # DWARF v3 loclistptr offsets whose LE bytes ([a1/fb, 80, 80, 01]) form
+        # a complete 4-byte DW_OP_addrx / DW_OP_GNU_addr_index(16384) expression
+        # that would throw in ReadIndirectAddress if entered as location_string.
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x018080a1
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x018080fb
+        # DWARF v3 DW_FORM_block1 DW_OP_addr(0x2000) still attributes g_v3.
+        - AbbrCode:        0x3
+          Values:
+            - BlockData:       [ 0x03, 0x00, 0x20, 0x00, 0x00 ]
+        - AbbrCode:        0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+DWARF:
+  debug_str:
+    - oob.c
+  debug_addr:
+    - Version:         5
+      AddressSize:     4
+      Entries:
+        - Address:         0x2000
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_addr_base
+              Form:            DW_FORM_sec_offset
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_exprloc
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x8
+        # DW_OP_addrx(0x4000000000000000) -> overflow in index * 4.
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x40 ]
+        - AbbrCode:        0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_R, PF_W ]
+    FirstSec:        .data
+    LastSec:         .data
+    VAddr:           0x2000
+    Align:           0x1000
+Sections:
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x2000
+    Size:            0x40
+Symbols:
+  - { Name: v_wrap1, Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2000, Size: 0x20 }
+  - { Name: v_wrap2, Type: STT_OBJECT, Section: .data, Binding: STB_GLOBAL, Value: 0x2020, Size: 0x20 }
+DWARF:
+  debug_str:
+    - dead64.c
+  debug_addr:
+    - Version:         5
+      AddressSize:     8
+      Entries:
+        - Address:         0xffffffffffffffff  # idx 0 (tombstone -1)
+        - Address:         0xfffffffffffffffe  # idx 1 (tombstone -2)
+        - Address:         0xfffffffffffffff0  # idx 2 (+ 0x0f = tombstone -1)
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_addr_base
+              Form:            DW_FORM_sec_offset
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_exprloc
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0   # dead64.c
+            - Value:           0x8   # addr_base past 8-byte header
+        # 0xffffffffffffffff + 0x2001 wraps uint64_t to 0x2000 (v_wrap1) if unguarded.
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x00, 0x23, 0x81, 0x40 ]
+        # 0xfffffffffffffffe + 0x2022 wraps uint64_t to 0x2020 (v_wrap2) if unguarded.
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x01, 0x23, 0xa2, 0x40 ]
+        # Valid base 0xfffffffffffffff0 + 0x0f landing on tombstone -1.
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0xa1, 0x02, 0x23, 0x0f ]
+        - AbbrCode:        0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_ARM
+DWARF:
+  debug_str:
+    - trunc.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_exprloc
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        4
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+        # Truncated DW_OP_addr (only 2 of 4 address bytes) throws consistently
+        # with truncated LEB128 operands in DW_OP_addrx and DW_OP_plus_uconst.
+        - AbbrCode:        0x2
+          Values:
+            - BlockData:       [ 0x03, 0x50, 0x20 ]
+        - AbbrCode:        0x0
+...
+
+# LOC-NOT:  couldn't find DWARF location
+# LOC:      VM MAP:
+# LOC:      2000-20a0               160             vars.c
+# LOC-NEXT: 20a0-20e0                64             [section .data]
+
+# V3:       VM MAP:
+# V3:       2000-2010                16             v3.c
+# V3-NEXT:  2010-2030                32             [section .data]
+
+# OOB: bloaty: indirect address offset out of bounds
+
+# WRAP64-NOT:  couldn't find DWARF location
+# WRAP64:      VM MAP:
+# WRAP64:      2000-2040                64             [section .data]
+
+# TRUNC: bloaty: premature EOF reading fixed-length data
