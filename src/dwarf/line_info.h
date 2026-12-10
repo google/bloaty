@@ -106,6 +106,7 @@ class LineInfoReader {
 
   LineInfo info_;
 
+  void ResetLineInfo();
   void DoAdvance(uint64_t advance, uint8_t max_per_instr);
   void Advance(uint64_t amount);
   uint8_t AdjustedOpcode(uint8_t op);
