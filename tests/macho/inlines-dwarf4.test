@@ -11,6 +11,7 @@
 # CHECK-DAG: test_inlines.c:14
 
 --- !mach-o
+IsLittleEndian: true
 FileHeader:
   magic:           0xFEEDFACF
   cputype:         0x100000C
@@ -305,6 +306,7 @@ LinkEditData:
 ...
 ...
 --- !mach-o
+IsLittleEndian: true
 FileHeader:
   magic:           0xFEEDFACF
   cputype:         0x100000C
