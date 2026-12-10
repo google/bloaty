@@ -1,0 +1,135 @@
+# Test that DWARF <=4 file index 0 ("no source file") is skipped instead of
+# emitting ":<line>" labels or stretching adjacent file spans across the gap.
+# Covers file(0) -> file(1), file(1) -> file(0) -> file(1),
+# file(1) -> file(0) -> end_sequence, and backward addr < span_startaddr.
+#
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d inlines --raw-map --domain=vm | %FileCheck %s
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0xa0
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+  debug_line:
+    - Version:         4
+      MinInstLength:   1
+      MaxOpsPerInst:   1
+      DefaultIsStmt:   1
+      LineBase:        0xfb
+      LineRange:       14
+      OpcodeBase:      13
+      StandardOpcodeLengths: [ 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1 ]
+      IncludeDirs:     []
+      Files:
+        - Name:            real.c
+          DirIdx:          0
+          ModTime:         0
+          Length:          0
+      Opcodes:
+        # [0x1000, 0x1010): file 0 (no source file) -> unattributed
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1000
+        - Opcode:          DW_LNS_set_file
+          Data:            0
+        - Opcode:          DW_LNS_advance_line
+          SData:           9
+        - Opcode:          DW_LNS_copy
+        # [0x1010, 0x1020): file 1, line 50
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_set_file
+          Data:            1
+        - Opcode:          DW_LNS_advance_line
+          SData:           40
+        - Opcode:          DW_LNS_copy
+        # [0x1020, 0x1040): back to file 0 (32B gap so Compress keeps it).
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_set_file
+          Data:            0
+        - Opcode:          DW_LNS_copy
+        # [0x1040, 0x1050): back to file 1, line 60
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x20
+        - Opcode:          DW_LNS_set_file
+          Data:            1
+        - Opcode:          DW_LNS_advance_line
+          SData:           10
+        - Opcode:          DW_LNS_copy
+        # [0x1050, 0x1070): file 0 ending the sequence (32B gap).
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_set_file
+          Data:            0
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x20
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+        # Backward DW_LNE_set_address (0x1080 -> 0x1070): skip underflowing
+        # span and emit only [0x1070, 0x1080) as real.c:80.
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1080
+        - Opcode:          DW_LNS_advance_line
+          SData:           69
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          9
+          SubOpcode:       DW_LNE_set_address
+          Data:            0x1070
+        - Opcode:          DW_LNS_advance_line
+          SData:           10
+        - Opcode:          DW_LNS_copy
+        - Opcode:          DW_LNS_advance_pc
+          Data:            0x10
+        - Opcode:          DW_LNS_extended_op
+          ExtLen:          1
+          SubOpcode:       DW_LNE_end_sequence
+...
+
+# CHECK:      VM MAP:
+# CHECK:      1000-1010                16             [section .text]
+# CHECK-NEXT: 1010-1020                16             real.c:50
+# CHECK-NEXT: 1020-1040                32             [section .text]
+# CHECK-NEXT: 1040-1050                16             real.c:60
+# CHECK-NEXT: 1050-1070                32             [section .text]
+# CHECK-NEXT: 1070-1080                16             real.c:80
+# CHECK-NEXT: 1080-10a0                32             [section .text]
