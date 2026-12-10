@@ -82,7 +82,8 @@ uint8_t LineInfoReader::AdjustedOpcode(uint8_t op) {
   return op - params_.opcode_base;
 }
 
-void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size) {
+void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size,
+                                  uint64_t str_offsets_base) {
   string_view data = file_.debug_line;
   SkipBytes(offset, &data);
 
@@ -167,12 +168,31 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size) {
       switch (form) {
         case DW_FORM_string:
           return ReadNullTerminated(&data);
+        case DW_FORM_strp: {
+          auto offset = sizes_.ReadDWARFOffset(&data);
+          return ReadDebugStrEntry(file_.debug_str, offset);
+        }
         case DW_FORM_line_strp: {
           auto offset = sizes_.ReadDWARFOffset(&data);
           return ReadDebugStrEntry(file_.debug_line_str, offset);
         }
+        case DW_FORM_strx:
+          return ReadIndexedString(file_, sizes_, str_offsets_base,
+                                   ReadLEB128<uint64_t>(&data));
+        case DW_FORM_strx1:
+          return ReadIndexedString(file_, sizes_, str_offsets_base,
+                                   ReadFixed<uint8_t>(&data));
+        case DW_FORM_strx2:
+          return ReadIndexedString(file_, sizes_, str_offsets_base,
+                                   ReadFixed<uint16_t>(&data));
+        case DW_FORM_strx3:
+          return ReadIndexedString(file_, sizes_, str_offsets_base,
+                                   ReadFixed<uint32_t, 3>(&data));
+        case DW_FORM_strx4:
+          return ReadIndexedString(file_, sizes_, str_offsets_base,
+                                   ReadFixed<uint32_t>(&data));
         default:
-          THROW("directory index out of range");
+          THROWF("unhandled form for line table path: $0", form);
       }
     };
 

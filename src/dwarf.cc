@@ -899,8 +899,8 @@ void ReadDWARFInlines(const dwarf::File& file, RangeSink* sink,
                                 });
 
       if (stmt_list) {
-        line_info_reader.SeekToOffset(*stmt_list,
-                                      cu.unit_sizes().address_size());
+        line_info_reader.SeekToOffset(
+            *stmt_list, cu.unit_sizes().address_size(), cu.str_offsets_base());
         ReadDWARFStmtList(include_line, &line_info_reader, sink);
       }
       break;  // only root-level unit entries have DW_AT_stmt_list attributes.

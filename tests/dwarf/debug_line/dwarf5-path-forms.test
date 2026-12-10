@@ -1,0 +1,165 @@
+# Test DW_FORM_strp and DW_FORM_strx{,1,2,3,4} in DWARF v5 line table
+# DW_LNCT_path entries, plus error reporting for unhandled forms.
+#
+# Raw .debug_line bytes are used because yaml2obj does not emit DWARF v5
+# line-table headers.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.ok.o
+# RUN: %bloaty %t.ok.o -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=OK
+# RUN: %yaml2obj %s --docnum=2 -o %t.bad.o
+# RUN: not %bloaty %t.bad.o -d inlines 2>&1 | %FileCheck %s --check-prefix=BAD
+
+# Doc 1: Five DWARF v5 32-bit line tables (version=5, addr_size=8, seg_sel=0,
+# opcode_base=13), using DW_FORM_strp (0x0e) for directory DW_LNCT_path and
+# DW_FORM_udata (0x0f) for DW_LNCT_directory_index:
+#   0x000: unit_length=63, header_length=34, 1 dir ("dir"),
+#          file[0]=(DW_FORM_strx 0x1a: idx 0, dir_idx=0), [0x1000, 0x1010) line 10
+#   0x043: unit_length=63, header_length=34, 1 dir ("dir"),
+#          file[0]=(DW_FORM_strx1 0x25: idx 1, dir_idx=0), [0x1010, 0x1020) line 20
+#   0x086: unit_length=68, header_length=39, 2 dirs ("dir", "sub"),
+#          file[0]=(DW_FORM_strx2 0x26: idx 2, dir_idx=1), [0x1020, 0x1030) line 30
+#   0x0ce: unit_length=69, header_length=40, 2 dirs ("dir", "sub"),
+#          file[0]=(DW_FORM_strx3 0x27: idx 3, dir_idx=1), [0x1030, 0x1040) line 40
+#   0x117: unit_length=70, header_length=41, 2 dirs ("dir", "sub"),
+#          file[0]=(DW_FORM_strx4 0x28: idx 4, dir_idx=1), [0x1040, 0x1050) line 50
+# Non-zero dir_idx=1 immediately follows the strx{2,3,4} operand so reading the
+# wrong operand width either selects dir[0] ("dir") or throws on an OOB index.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x50
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    Content:         3f0000000500080022000000010101fb0e0d00010101010000000100000101010e010000000002011a020f0100000009020010000000000000040003090102100001013f0000000500080022000000010101fb0e0d00010101010000000100000101010e0100000000020125020f010100000902101000000000000004000313010210000101440000000500080027000000010101fb0e0d00010101010000000100000101010e020000000004000000020126020f0102000100090220100000000000000400031d010210000101450000000500080028000000010101fb0e0d00010101010000000100000101010e020000000004000000020127020f0103000001000902301000000000000004000327010210000101460000000500080029000000010101fb0e0d00010101010000000100000101010e020000000004000000020128020f010400000001000902401000000000000004000331010210000101
+DWARF:
+  debug_str:
+    - dir        # 0x00
+    - sub        # 0x04
+    - f_strx.c   # 0x08
+    - f_strx1.c  # 0x11
+    - f_strx2.c  # 0x1b
+    - f_strx3.c  # 0x25
+    - f_strx4.c  # 0x2f
+  debug_str_offsets:
+    - Offsets:
+        - 0x08
+        - 0x11
+        - 0x1b
+        - 0x25
+        - 0x2f
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_str_offsets_base
+              Form:            DW_FORM_sec_offset
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x8
+            - Value:           0x0
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x8
+            - Value:           0x43
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x8
+            - Value:           0x86
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x8
+            - Value:           0xce
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x8
+            - Value:           0x117
+...
+
+# Doc 2: DWARF v5 32-bit line header (unit_length=39, version=5, addr_size=8,
+# seg_sel=0, header_length=31, opcode_base=13) using unhandled DW_FORM_data1
+# (0x0b = 11) for directory DW_LNCT_path (0x01).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    Content:         27000000050008001f000000010101fb0e0d00010101010000000100000101010b010001010801612e6300
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+...
+
+# OK:      VM MAP:
+# OK:      1000-1010                16             dir/f_strx.c:10
+# OK-NEXT: 1010-1020                16             dir/f_strx1.c:20
+# OK-NEXT: 1020-1030                16             sub/f_strx2.c:30
+# OK-NEXT: 1030-1040                16             sub/f_strx3.c:40
+# OK-NEXT: 1040-1050                16             sub/f_strx4.c:50
+
+# BAD: bloaty: unhandled form for line table path: 11
