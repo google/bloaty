@@ -26,6 +26,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "absl/base/attributes.h"
@@ -848,24 +849,30 @@ static void ReadDWARFStmtList(bool include_line,
     const auto& line_info = line_info_reader->lineinfo();
     auto addr = line_info.address;
     auto number = line_info.line;
-    auto name =
-        line_info.end_sequence
-            ? last_source
-            : LineInfoKey(line_info_reader->GetExpandedFilename(line_info.file),
-                          number, include_line);
+    std::string name;
+    if (!line_info.end_sequence) {
+      const std::string& filename =
+          line_info_reader->GetExpandedFilename(line_info.file);
+      if (!filename.empty()) {
+        name = LineInfoKey(filename, number, include_line);
+      }
+    }
     if (!span_startaddr) {
-      span_startaddr = addr;
-    } else if (line_info.end_sequence ||
-               (!last_source.empty() && name != last_source)) {
-      sink->AddVMRange("dwarf_stmtlist", span_startaddr, addr - span_startaddr,
-                       last_source);
+      if (!line_info.end_sequence) {
+        span_startaddr = addr;
+      }
+    } else if (line_info.end_sequence || name != last_source) {
+      if (!last_source.empty() && addr > span_startaddr) {
+        sink->AddVMRange("dwarf_stmtlist", span_startaddr,
+                         addr - span_startaddr, last_source);
+      }
       if (line_info.end_sequence) {
         span_startaddr = 0;
       } else {
         span_startaddr = addr;
       }
     }
-    last_source = name;
+    last_source = std::move(name);
   }
 }
 
