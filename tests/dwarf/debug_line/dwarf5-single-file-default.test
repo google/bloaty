@@ -1,0 +1,110 @@
+# Test that single-file DWARF v5 line tables default and reset the file register
+# to 0 across sequences omitting DW_LNS_set_file(0), while multi-file DWARF v5
+# line tables preserve the DWARF v5 section 6.2.3 initial file register of 1.
+#
+# Raw .debug_line bytes are used because yaml2obj does not emit DWARF v5
+# line-table headers.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.single.o
+# RUN: %bloaty %t.single.o -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=SINGLE
+# RUN: %yaml2obj %s --docnum=2 -o %t.multi.o
+# RUN: %bloaty %t.multi.o -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=MULTI
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x40
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    # DWARF v5 (addr_size=8): dir[0]="src", file[0]="only.c" (dir 0).
+    # Seq 1: [0x1000, 0x1010) line 10 (no DW_LNS_set_file).
+    # Seq 2: [0x1030, 0x1040) line 20 (after DW_LNE_end_sequence, no DW_LNS_set_file).
+    Content:         560000000500080028000000010101fb0e0d0001010101000000010000010101080173726300020108020f016f6e6c792e6300000009020010000000000000030901021000010100090230100000000000000313010210000101
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0x10
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    # DWARF v5 (addr_size=8): dir[0]="src", file[0]="zero.c", file[1]="one.c".
+    # Seq 1: [0x1000, 0x1010) line 5 (no DW_LNS_set_file -> defaults to file 1).
+    Content:         4a000000050008002f000000010101fb0e0d0001010101000000010000010101080173726300020108020f027a65726f2e6300006f6e652e63000000090200100000000000000304010210000101
+DWARF:
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_stmt_list
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         5
+      UnitType:        0x01
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+...
+
+# SINGLE:      VM MAP:
+# SINGLE:      1000-1010                16             src/only.c:10
+# SINGLE-NEXT: 1010-1030                32             [section .text]
+# SINGLE-NEXT: 1030-1040                16             src/only.c:20
+
+# MULTI:       VM MAP:
+# MULTI:       1000-1010                16             src/one.c:5

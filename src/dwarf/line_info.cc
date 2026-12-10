@@ -59,6 +59,15 @@ void LineInfoReader::Advance(uint64_t amount) {
   }
 }
 
+void LineInfoReader::ResetLineInfo() {
+  info_ = LineInfo(params_.default_is_stmt);
+  // DWARF v5 file_names is 0-indexed while §6.2.3 keeps default file at 1;
+  // fall back to 0 for single-file tables where index 1 is out of range.
+  if (sizes_.dwarf_version() >= 5 && filenames_.size() == 1) {
+    info_.file = 0;
+  }
+}
+
 void LineInfoReader::DoAdvance(uint64_t advance, uint8_t max_per_instr) {
   info_.address += params_.minimum_instruction_length *
                    ((info_.op_index + advance) / max_per_instr);
@@ -271,7 +280,7 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size) {
     }
   }
 
-  info_ = LineInfo(params_.default_is_stmt);
+  ResetLineInfo();
   remaining_ = program;
   shadow_ = false;
 }
@@ -314,7 +323,7 @@ bool LineInfoReader::ReadLineInfo() {
               // Preserve address and set end_sequence, but reset everything
               // else.
               uint64_t addr = info_.address;
-              info_ = LineInfo(params_.default_is_stmt);
+              ResetLineInfo();
               info_.address = addr;
               info_.end_sequence = true;
               if (!shadow_) {
