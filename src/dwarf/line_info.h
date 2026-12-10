@@ -27,7 +27,8 @@
 // Usage overview:
 //   dwarf::LineInfoReader reader(file);
 //
-//   reader.SeekToOffset(ofs, cu.unit_sizes().address_size());
+//   reader.SeekToOffset(ofs, cu.unit_sizes().address_size(),
+//                       cu.str_offsets_base());
 //   while (reader->ReadLineInfo()) {
 //     const dwarf::LineInfo& info = reader->lineinfo();
 //     // ...
@@ -63,7 +64,8 @@ class LineInfoReader {
     uint64_t file_size;
   };
 
-  void SeekToOffset(uint64_t offset, uint8_t address_size);
+  void SeekToOffset(uint64_t offset, uint8_t address_size,
+                    uint64_t str_offsets_base);
   bool ReadLineInfo();
   const LineInfo& lineinfo() const { return info_; }
   const FileName& filename(size_t i) const { return filenames_[i]; }
