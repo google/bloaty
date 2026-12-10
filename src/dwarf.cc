@@ -370,6 +370,7 @@ void ReadGeneralDIEAttr(uint16_t tag, dwarf::AttrValue val, const dwarf::CU& cu,
         case DW_FORM_data2:
         case DW_FORM_data4:
         case DW_FORM_data8:
+        case DW_FORM_udata:
           // high_pc is a size.
           die->high_pc_size = val.ToUint(cu);
           break;

@@ -1,0 +1,70 @@
+# Test DW_FORM_udata relative DW_AT_high_pc values (single-byte and multi-byte
+# ULEB128 offsets from DW_AT_low_pc).
+#
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d compileunits --raw-map --domain=vm | %FileCheck %s
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    Size:            0xd0
+DWARF:
+  debug_str:
+    - ok.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+        - Code:            0x2
+          Tag:             DW_TAG_subprogram
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_addr
+            - Attribute:       DW_AT_high_pc
+              Form:            DW_FORM_udata
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0  # ok.c
+        # 1-byte ULEB128 (32 bytes)
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x1000
+            - Value:           0x20
+        # Multi-byte ULEB128 (144 bytes), separated by 32-byte gap
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x1040
+            - Value:           0x90
+        - AbbrCode:        0x0
+...
+
+# CHECK:      VM MAP:
+# CHECK:      1000-1020                32             ok.c
+# CHECK-NEXT: 1020-1040                32             [section .text]
+# CHECK-NEXT: 1040-10d0               144             ok.c
