@@ -433,6 +433,10 @@ void TryReadPcPair(const dwarf::CU& cu, const GeneralDIE& die,
     return;
   }
 
+  if (size == 0 || size == RangeMap::kUnknownSize || size > UINT64_MAX - addr) {
+    return;
+  }
+
   sink->AddVMRangeIgnoreDuplicate("dwarf_pcpair", addr, size, cu.unit_name());
 }
 
