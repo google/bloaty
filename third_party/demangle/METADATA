@@ -1,0 +1,47 @@
+name: "LLVM and Swift demanglers"
+description:
+    "Minimal vendored subsets of LLVM's lib/Demangle (Itanium, Microsoft, and "
+    "Rust demanglers plus minimal ADT/Support headers required by Swift) and "
+    "Swift's lib/Demangling (Swift demangler)."
+
+third_party {
+  url {
+    type: GIT
+    value: "https://github.com/llvm/llvm-project"
+  }
+  version: "bd825ecb410e5d69b8a5ea36e38006e0837aa45c"
+  last_upgrade_date {
+    year: 2026
+    month: 12
+    day: 11
+  }
+  local_modifications:
+      "Minimal subset of llvm/lib/Demangle, llvm/include/llvm/Demangle, and "
+      "headers needed by Swift's lib/Demangling. Minimal cross-platform "
+      "config shims live in config/llvm/Config/. Local patches in patches/ "
+      "add missing standard library includes (<cstddef>, <iterator>, "
+      "<utility>) in Casting.h, STLForwardCompat.h, and STLFunctionalExtras.h "
+      "for Clang -fmodules builds."
+}
+
+third_party {
+  url {
+    type: GIT
+    value: "https://github.com/swiftlang/swift"
+  }
+  version: "6cc1696fbf981fda9c0fc2e627658df83d1654d6"
+  last_upgrade_date {
+    year: 2026
+    month: 12
+    day: 11
+  }
+  local_modifications:
+      "Minimal subset of swift/lib/Demangling and required headers. Local "
+      "patches in patches/ avoid out-of-line StringRef::rfind in Punycode.cpp, "
+      "keep swift/Basic/Unreachable.h self-contained with std::abort(), guard "
+      "empty CharVector::append memcpy, guard demangleIndex() + 1 signed int "
+      "overflow, prevent an EOF pushBack() infinite-loop OOM in "
+      "demangleFuncSpecParam, guard AutoDiffSubsetParametersThunk "
+      "optionalGenSig index underflow, and avoid aborting on stray "
+      "DependentGenericParam* nodes."
+}

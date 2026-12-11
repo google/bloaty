@@ -1,0 +1,63 @@
+--- a/swift/lib/Demangling/Demangler.cpp
++++ b/swift/lib/Demangling/Demangler.cpp
+@@ -722,6 +722,8 @@
+ //////////////////////////////////
+ 
+ void CharVector::append(StringRef Rhs, NodeFactory &Factory) {
++  if (Rhs.empty())
++    return;
+   // Compute in 64-bit so we don't overflow 32-bit quantities.
+   uint64_t NewSize = (uint64_t)NumElems + Rhs.size();
+   if (NewSize > Capacity) {
+@@ -3002,9 +3004,11 @@
+ 
+ NodePointer Demangler::demangleGenericParamIndex() {
+   if (nextIf('d')) {
+-    int depth = demangleIndex() + 1;
++    int depth = demangleIndex();
+     int index = demangleIndex();
+-    return getDependentGenericParamType(depth, index);
++    if (depth < 0 || depth == INT_MAX)
++      return nullptr;
++    return getDependentGenericParamType(depth + 1, index);
+   }
+   if (nextIf('z')) {
+     return getDependentGenericParamType(0, 0);
+@@ -3012,7 +3016,10 @@
+   if (nextIf('s')) {
+     return createNode(Node::Kind::ConstrainedExistentialSelf);
+   }
+-  return getDependentGenericParamType(0, demangleIndex() + 1);
++  int index = demangleIndex();
++  if (index < 0 || index == INT_MAX)
++    return nullptr;
++  return getDependentGenericParamType(0, index + 1);
+ }
+ 
+ NodePointer Demangler::popProtocolConformance() {
+@@ -3699,6 +3706,8 @@
+                                                ConstantPropKeyPath)));
+             break;
+           }
++          case 0:
++            return Param->getNumChildren() > 0 ? Param : nullptr;
+           default:
+             pushBack();
+             return Param;
+@@ -4522,10 +4531,12 @@
+   if (hasParamCounts) {
+     while (!nextIf('l')) {
+       int count = 0;
+-      if (!nextIf('z'))
+-        count = demangleIndex() + 1;
+-      if (count < 0)
+-        return nullptr;
++      if (!nextIf('z')) {
++        count = demangleIndex();
++        if (count < 0 || count == INT_MAX)
++          return nullptr;
++        count += 1;
++      }
+       Sig->addChild(createNode(Node::Kind::DependentGenericParamCount,
+                                         count), *this);
+     }

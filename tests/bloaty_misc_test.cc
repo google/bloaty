@@ -121,3 +121,37 @@ TEST(NameMungerTest, EmptyFastPathAndRegexRewrite) {
   EXPECT_EQ(second_match.data(), storage.data());
   EXPECT_EQ(storage, "bar_second");
 }
+
+TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
+  using std::string_view_literals::operator""sv;
+  const std::string_view kMalformedSymbols[] = {
+      // Stray DependentGenericParam* node (#465).
+      "_T0Rv_"sv,
+      // Integer overflow in demangleNatural (#477).
+      "_T01r1ATY5_A44444444444444444"sv,
+      // AutoDiffSubsetParametersThunk with fewer than 5 children (#478).
+      "$STJSdSSSSSSSSSSSSSpSrSSP"sv,
+      // Null node dereference in demangleMacroExpansion (#494).
+      "_$s\xff\xff"
+      "2  9         LLfMf         "sv,
+      // Signed int overflow in demangleIndex (#495).
+      "_T0QR2147483647_A"sv,
+      // AutoDiffSubsetParametersThunk optionalGenSig index underflow.
+      "$slTJSdSpSrSP"sv,
+      // Empty CharVector::append memcpy(nullptr, ..., 0).
+      "_$s2,A001__2_A\x01"sv,
+      // Signed int overflow in demangleIndex() + 1 callers.
+      "_T0q2147483646_"sv,
+      // EOF pushBack() loop in demangleFuncSpecParam 'p' specialization.
+      "_T011r\x00\x1e_47418c0STSsSZTf2rpfp"sv,
+  };
+
+  for (std::string_view symbol : kMalformedSymbols) {
+    EXPECT_FALSE(
+        bloaty::ItaniumDemangle(symbol, bloaty::DataSource::kShortSymbols)
+            .empty());
+    EXPECT_FALSE(
+        bloaty::ItaniumDemangle(symbol, bloaty::DataSource::kFullSymbols)
+            .empty());
+  }
+}

@@ -1,0 +1,24 @@
+--- a/swift/lib/Demangling/NodePrinter.cpp
++++ b/swift/lib/Demangling/NodePrinter.cpp
+@@ -2376,6 +2376,10 @@
+     auto kind = Node->getChild(currentIndex--);
+     NodePointer optionalGenSig = Node->getChild(currentIndex);
+     if (optionalGenSig->getKind() == Node::Kind::DependentGenericSignature) {
++      if (currentIndex == 0) {
++        setInvalid();
++        return nullptr;
++      }
+       currentIndex--;
+     } else {
+       optionalGenSig = nullptr;
+@@ -3100,8 +3104,8 @@
+   case Node::Kind::DependentGenericParamCount:
+   case Node::Kind::DependentGenericParamPackMarker:
+   case Node::Kind::DependentGenericParamValueMarker:
+-    printer_unreachable("should be printed as a child of a "
+-                        "DependentGenericSignature");
++    setInvalid();
++    return nullptr;
+   case Node::Kind::DependentGenericConformanceRequirement: {
+     NodePointer type = Node->getChild(0);
+     NodePointer reqt = Node->getChild(1);

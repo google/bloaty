@@ -1,4 +1,4 @@
-# Test that bloaty can demangle Swift, Rust, Microsoft, and complex C++ symbols using demumble
+# Test that bloaty can demangle Swift, Rust, Microsoft, and complex C++ symbols using vendored LLVM and Swift demanglers
 
 # RUN: %yaml2obj %s -o %t.obj
 # RUN: %bloaty %t.obj -d fullsymbols | %FileCheck %s --check-prefix=FULL
