@@ -1,0 +1,20 @@
+--- a/swift/include/swift/Basic/Unreachable.h
++++ b/swift/include/swift/Basic/Unreachable.h
+@@ -31,14 +31,12 @@
+ // The implementation when LLVM is not available.
+ 
+ #include <assert.h>
+-#include <stdlib.h>
++#include <cstdlib>
+ 
+-#include "swift/Runtime/Config.h"
+-
+-SWIFT_RUNTIME_ATTRIBUTE_NORETURN SWIFT_ALWAYS_INLINE
++[[noreturn]]
+ inline static void swift_unreachable(const char *msg) {
+   (void)msg;
+-  SWIFT_RUNTIME_BUILTIN_TRAP;
++  std::abort();
+ }
+ 
+ #endif

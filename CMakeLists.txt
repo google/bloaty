@@ -133,8 +133,6 @@ endif()
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 find_package(Threads REQUIRED)
 
-init_submodule(third_party/demumble)
-
 if(UNIX OR MINGW)
   if(BLOATY_ENABLE_RE2)
     if(RE2_FOUND)
@@ -287,52 +285,50 @@ if(NOT absl_FOUND)
 endif()
 include_directories("${CMAKE_CURRENT_BINARY_DIR}/src")
 
-include_directories(third_party/demumble/third_party/llvm/include)
-include_directories(third_party/demumble/third_party/swift/include)
+include_directories(SYSTEM third_party/demangle/config)
+include_directories(SYSTEM third_party/demangle/llvm/include)
+include_directories(SYSTEM third_party/demangle/swift/include)
 
+set(LLVM_DEMANGLE_SOURCES
+    third_party/demangle/llvm/lib/Demangle/ItaniumDemangle.cpp
+    third_party/demangle/llvm/lib/Demangle/MicrosoftDemangle.cpp
+    third_party/demangle/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
+    third_party/demangle/llvm/lib/Demangle/RustDemangle.cpp
+)
 
-# Demumble has an open issue build as a library.
-# See https://github.com/nico/demumble/issues/39
-set(DEMUMBLE_SOURCES
-    third_party/demumble/third_party/llvm/lib/Demangle/Demangle.cpp
-    third_party/demumble/third_party/llvm/lib/Demangle/DLangDemangle.cpp
-    third_party/demumble/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp
-    third_party/demumble/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
-    third_party/demumble/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
-    third_party/demumble/third_party/llvm/lib/Demangle/RustDemangle.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/Context.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/CrashReporter.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/Demangler.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/Errors.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/ManglingUtils.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/NodeDumper.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/NodePrinter.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/OldDemangler.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/OldRemangler.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/Punycode.cpp
-    third_party/demumble/third_party/swift/lib/Demangling/Remangler.cpp
+set(SWIFT_DEMANGLE_SOURCES
+    third_party/demangle/swift/lib/Demangling/Context.cpp
+    third_party/demangle/swift/lib/Demangling/Demangler.cpp
+    third_party/demangle/swift/lib/Demangling/DemanglingErrorHandling.cpp
+    third_party/demangle/swift/lib/Demangling/ManglingUtils.cpp
+    third_party/demangle/swift/lib/Demangling/NodeDumper.cpp
+    third_party/demangle/swift/lib/Demangling/NodePrinter.cpp
+    third_party/demangle/swift/lib/Demangling/OldDemangler.cpp
+    third_party/demangle/swift/lib/Demangling/Ownership.cpp
+    third_party/demangle/swift/lib/Demangling/Punycode.cpp
+    third_party/demangle/swift/lib/Demangling/Remangler.cpp
+)
+
+set(DEMANGLE_SOURCES
+    ${LLVM_DEMANGLE_SOURCES}
+    ${SWIFT_DEMANGLE_SOURCES}
 )
 
 set_source_files_properties(
-  ${DEMUMBLE_SOURCES}
+  ${DEMANGLE_SOURCES}
   PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 
 # Baseline build flags.
 if(MSVC)
   set(CMAKE_CXX_FLAGS "/EHsc /wd4018 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX")
+  set_source_files_properties(${DEMANGLE_SOURCES}
+                              PROPERTIES COMPILE_FLAGS "/wd4244 /wd4267")
 else()
   set(CMAKE_CXX_FLAGS "-W -Wall -Wno-sign-compare")
   set(CMAKE_CXX_FLAGS_DEBUG "-g")
   set(CMAKE_CXX_FLAGS_RELEASE "-O2")
   set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g1")
-  set_source_files_properties(third_party/demumble/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
-                              third_party/demumble/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/Demangler.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/Errors.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/NodePrinter.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/OldDemangler.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/OldRemangler.cpp
-                              third_party/demumble/third_party/swift/lib/Demangling/Remangler.cpp
+  set_source_files_properties(${DEMANGLE_SOURCES}
                               PROPERTIES COMPILE_FLAGS -Wno-unused-parameter)
 endif()
 
@@ -421,7 +417,7 @@ add_library(libbloaty STATIC
     src/util.h
     src/webassembly.cc
 
-    ${DEMUMBLE_SOURCES}
+    ${DEMANGLE_SOURCES}
     )
 set_property(TARGET libbloaty PROPERTY FOLDER "bloaty")
 

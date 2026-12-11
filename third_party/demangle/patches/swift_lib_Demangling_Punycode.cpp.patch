@@ -1,0 +1,21 @@
+--- a/swift/lib/Demangling/Punycode.cpp
++++ b/swift/lib/Demangling/Punycode.cpp
+@@ -13,6 +13,7 @@
+ #include "swift/Demangling/Punycode.h"
+ #include "swift/Demangling/ManglingUtils.h"
+ #include <limits>
++#include <string_view>
+ #include <vector>
+ #include <cstdint>
+ 
+@@ -84,7 +85,9 @@
+   /// let output = an empty string indexed from 0
+   // consume all code points before the last delimiter (if there is one)
+   //  and copy them to output,
+-  size_t lastDelimiter = InputPunycode.find_last_of(delimiter);
++  size_t lastDelimiter =
++      std::string_view(InputPunycode.data(), InputPunycode.size())
++          .rfind(delimiter);
+   if (lastDelimiter != StringRef::npos) {
+     for (char c : InputPunycode.slice(0, lastDelimiter)) {
+       // fail on any non-basic code point

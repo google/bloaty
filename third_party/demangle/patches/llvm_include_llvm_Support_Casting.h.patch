@@ -1,0 +1,14 @@
+--- a/llvm/include/llvm/Support/Casting.h
++++ b/llvm/include/llvm/Support/Casting.h
+@@ -17,9 +17,11 @@
+ #include "llvm/Support/Compiler.h"
+ #include "llvm/Support/type_traits.h"
+ #include <cassert>
++#include <cstddef>
+ #include <memory>
+ #include <optional>
+ #include <type_traits>
++#include <utility>
+ 
+ namespace llvm {
+ 

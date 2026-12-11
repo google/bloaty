@@ -1,0 +1,10 @@
+--- a/llvm/include/llvm/ADT/STLFunctionalExtras.h
++++ b/llvm/include/llvm/ADT/STLFunctionalExtras.h
+@@ -18,6 +18,7 @@
+ #include "llvm/ADT/STLForwardCompat.h"
+ #include "llvm/Support/Compiler.h"
+ 
++#include <cstddef>
+ #include <cstdint>
+ #include <type_traits>
+ #include <utility>
