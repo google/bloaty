@@ -167,6 +167,21 @@ T ReadEndian(std::string_view* data, Endian endian) {
   return endian == GetMachineEndian() ? val : ByteSwap(val);
 }
 
+inline uint32_t ReadUint24(std::string_view* data, Endian endian) {
+  if (data->size() < 3) {
+    THROW("premature EOF reading fixed-length data");
+  }
+  const auto* p = reinterpret_cast<const unsigned char*>(data->data());
+  uint32_t val =
+      endian == Endian::kLittle
+          ? (static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+             (static_cast<uint32_t>(p[2]) << 16))
+          : ((static_cast<uint32_t>(p[0]) << 16) |
+             (static_cast<uint32_t>(p[1]) << 8) | static_cast<uint32_t>(p[2]));
+  data->remove_prefix(3);
+  return val;
+}
+
 template <class T>
 T ReadLittleEndian(std::string_view* data) {
   return ReadEndian<T>(data, Endian::kLittle);

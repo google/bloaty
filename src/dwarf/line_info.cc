@@ -87,6 +87,7 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size,
   string_view data = file_.debug_line;
   SkipBytes(offset, &data);
 
+  sizes_.SetEndian(file_.endian);
   sizes_.SetAddressSize(address_size);
   data = sizes_.ReadInitialLength(&data);
   sizes_.ReadDWARFVersion(&data);
@@ -183,14 +184,16 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size,
           return ReadIndexedString(file_, sizes_, str_offsets_base,
                                    ReadFixed<uint8_t>(&data));
         case DW_FORM_strx2:
-          return ReadIndexedString(file_, sizes_, str_offsets_base,
-                                   ReadFixed<uint16_t>(&data));
+          return ReadIndexedString(
+              file_, sizes_, str_offsets_base,
+              ReadEndian<uint16_t>(&data, sizes_.endian()));
         case DW_FORM_strx3:
           return ReadIndexedString(file_, sizes_, str_offsets_base,
-                                   ReadFixed<uint32_t, 3>(&data));
+                                   ReadUint24(&data, sizes_.endian()));
         case DW_FORM_strx4:
-          return ReadIndexedString(file_, sizes_, str_offsets_base,
-                                   ReadFixed<uint32_t>(&data));
+          return ReadIndexedString(
+              file_, sizes_, str_offsets_base,
+              ReadEndian<uint32_t>(&data, sizes_.endian()));
         default:
           THROWF("unhandled form for line table path: $0", form);
       }
@@ -243,10 +246,10 @@ void LineInfoReader::SeekToOffset(uint64_t offset, uint8_t address_size,
                 idx = ReadFixed<uint8_t>(&data);
                 break;
               case DW_FORM_data2:
-                idx = ReadFixed<uint16_t>(&data);
+                idx = ReadEndian<uint16_t>(&data, sizes_.endian());
                 break;
               case DW_FORM_data4:
-                idx = ReadFixed<uint32_t>(&data);
+                idx = ReadEndian<uint32_t>(&data, sizes_.endian());
                 break;
               default:
                 THROW("unhandled form for directory index");
@@ -418,7 +421,7 @@ bool LineInfoReader::ReadLineInfo() {
           SpecialOpcodeAdvance(255);
           break;
         case DW_LNS_fixed_advance_pc:
-          info_.address += ReadFixed<uint16_t>(&data);
+          info_.address += ReadEndian<uint16_t>(&data, sizes_.endian());
           info_.op_index = 0;
           break;
         case DW_LNS_set_prologue_end:

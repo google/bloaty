@@ -25,7 +25,8 @@ using namespace dwarf2reader;
 namespace bloaty {
 
 uint64_t ReadEncodedPointer(uint8_t encoding, bool is_64bit, string_view* data,
-                            const char* data_base, RangeSink* sink) {
+                            const char* data_base, RangeSink* sink,
+                            Endian endian) {
   if (encoding == DW_EH_PE_omit) {
     return 0;
   }
@@ -36,41 +37,41 @@ uint64_t ReadEncodedPointer(uint8_t encoding, bool is_64bit, string_view* data,
   switch (format) {
     case DW_EH_PE_absptr:
       if (is_64bit) {
-        value = ReadFixed<uint64_t>(data);
+        value = ReadEndian<uint64_t>(data, endian);
       } else {
-        value = ReadFixed<uint32_t>(data);
+        value = ReadEndian<uint32_t>(data, endian);
       }
       break;
     case DW_EH_PE_sabsptr:
       if (is_64bit) {
-        value = ReadFixed<int64_t>(data);
+        value = ReadEndian<int64_t>(data, endian);
       } else {
-        value = ReadFixed<int32_t>(data);
+        value = ReadEndian<int32_t>(data, endian);
       }
       break;
     case DW_EH_PE_uleb128:
       value = dwarf::ReadLEB128<uint64_t>(data);
       break;
     case DW_EH_PE_udata2:
-      value = ReadFixed<uint16_t>(data);
+      value = ReadEndian<uint16_t>(data, endian);
       break;
     case DW_EH_PE_udata4:
-      value = ReadFixed<uint32_t>(data);
+      value = ReadEndian<uint32_t>(data, endian);
       break;
     case DW_EH_PE_udata8:
-      value = ReadFixed<uint64_t>(data);
+      value = ReadEndian<uint64_t>(data, endian);
       break;
     case DW_EH_PE_sleb128:
       value = dwarf::ReadLEB128<int64_t>(data);
       break;
     case DW_EH_PE_sdata2:
-      value = ReadFixed<int16_t>(data);
+      value = ReadEndian<int16_t>(data, endian);
       break;
     case DW_EH_PE_sdata4:
-      value = ReadFixed<int32_t>(data);
+      value = ReadEndian<int32_t>(data, endian);
       break;
     case DW_EH_PE_sdata8:
-      value = ReadFixed<int64_t>(data);
+      value = ReadEndian<int64_t>(data, endian);
       break;
     default:
       THROWF("Unexpected eh_frame format value: $0", format);
@@ -99,9 +100,9 @@ uint64_t ReadEncodedPointer(uint8_t encoding, bool is_64bit, string_view* data,
   if (encoding & DW_EH_PE_indirect) {
     string_view location = sink->TranslateVMToFile(value);
     if (is_64bit) {
-      value = ReadFixed<uint64_t>(&location);
+      value = ReadEndian<uint64_t>(&location, endian);
     } else {
-      value = ReadFixed<uint32_t>(&location);
+      value = ReadEndian<uint32_t>(&location, endian);
     }
   }
 
@@ -131,7 +132,8 @@ uint64_t ReadEncodedPointer(uint8_t encoding, bool is_64bit, string_view* data,
 //   https://github.com/llvm-mirror/libunwind/blob/master/src/DwarfParser.hpp
 // * libgcc
 //   https://github.com/gcc-mirror/gcc/blob/master/libgcc/unwind-dw2-fde.c
-void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
+void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit,
+                 Endian endian) {
   string_view remaining = data;
 
   struct CIEInfo {
@@ -150,6 +152,7 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
 
   while (remaining.size() > 0) {
     dwarf::CompilationUnitSizes sizes;
+    sizes.SetEndian(endian);
     string_view full_entry = remaining;
     string_view entry = sizes.ReadInitialLength(&remaining);
     if (entry.size() == 0 && remaining.size() == 0) {
@@ -157,7 +160,7 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
     }
     full_entry =
         full_entry.substr(0, entry.size() + (entry.data() - full_entry.data()));
-    uint32_t id = ReadFixed<uint32_t>(&entry);
+    uint32_t id = ReadEndian<uint32_t>(&entry, endian);
     if (id == 0) {
       // CIE, we don't attribute this yet.
       CIEInfo& cie_info = cie_map[full_entry.data()];
@@ -193,8 +196,8 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
             break;
           case 'P': {
             uint8_t encoding = ReadFixed<uint8_t>(&entry);
-            cie_info.personality_function =
-                ReadEncodedPointer(encoding, is_64bit, &entry, nullptr, sink);
+            cie_info.personality_function = ReadEncodedPointer(
+                encoding, is_64bit, &entry, nullptr, sink, endian);
             break;
           }
           case 'G':
@@ -223,7 +226,7 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
       }
       const CIEInfo& cie_info = iter->second;
       uint64_t address = ReadEncodedPointer(cie_info.fde_encoding, is_64bit,
-                                            &entry, nullptr, sink);
+                                            &entry, nullptr, sink, endian);
       // TODO(haberman); Technically the FDE addresses could span a
       // function/compilation unit?  They can certainly span inlines.
       /*
@@ -249,7 +252,8 @@ void ReadEhFrame(string_view data, RangeSink* sink, bool is_64bit) {
 
 // See documentation here:
 //   http://refspecs.linuxfoundation.org/LSB_5.0.0/LSB-Core-generic/LSB-Core-generic/ehframechpt.html#EHFRAME
-void ReadEhFrameHdr(string_view data, RangeSink* sink, bool is_64bit) {
+void ReadEhFrameHdr(string_view data, RangeSink* sink, bool is_64bit,
+                    Endian endian) {
   const char* base = data.data();
   uint8_t version = ReadFixed<uint8_t>(&data);
   uint8_t eh_frame_ptr_enc = ReadFixed<uint8_t>(&data);
@@ -261,10 +265,10 @@ void ReadEhFrameHdr(string_view data, RangeSink* sink, bool is_64bit) {
   }
 
   uint64_t eh_frame_ptr =
-      ReadEncodedPointer(eh_frame_ptr_enc, is_64bit, &data, base, sink);
+      ReadEncodedPointer(eh_frame_ptr_enc, is_64bit, &data, base, sink, endian);
   (void)eh_frame_ptr;
   uint64_t fde_count =
-      ReadEncodedPointer(fde_count_enc, is_64bit, &data, base, sink);
+      ReadEncodedPointer(fde_count_enc, is_64bit, &data, base, sink, endian);
 
   if (table_enc == DW_EH_PE_omit) {
     return;
@@ -273,9 +277,9 @@ void ReadEhFrameHdr(string_view data, RangeSink* sink, bool is_64bit) {
   for (uint64_t i = 0; i < fde_count; i++) {
     string_view entry_data = data;
     uint64_t initial_location =
-        ReadEncodedPointer(table_enc, is_64bit, &data, base, sink);
+        ReadEncodedPointer(table_enc, is_64bit, &data, base, sink, endian);
     uint64_t fde_addr =
-        ReadEncodedPointer(table_enc, is_64bit, &data, base, sink);
+        ReadEncodedPointer(table_enc, is_64bit, &data, base, sink, endian);
     entry_data.remove_suffix(data.size());
     sink->AddFileRangeForVMAddr("dwarf_fde_table", initial_location,
                                 entry_data);

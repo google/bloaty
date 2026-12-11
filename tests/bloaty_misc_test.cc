@@ -79,6 +79,70 @@ TEST(UtilTest, ByteSwapSignedAndUnsigned) {
             static_cast<int32_t>(0x01000080u));
 }
 
+TEST(UtilTest, ReadEndianAndUint24) {
+  auto read_bytes = [](const unsigned char* bytes, size_t len) {
+    return std::string_view(reinterpret_cast<const char*>(bytes), len);
+  };
+
+  {
+    const unsigned char kBytes[] = {0x12, 0x34, 0x56, 0x78,
+                                    0x9a, 0xbc, 0xde, 0xf0};
+    auto le = read_bytes(kBytes, sizeof(kBytes));
+    EXPECT_EQ(bloaty::ReadEndian<uint16_t>(&le, bloaty::Endian::kLittle),
+              0x3412u);
+    EXPECT_EQ(bloaty::ReadEndian<uint32_t>(&le, bloaty::Endian::kLittle),
+              0xbc9a7856u);
+    EXPECT_EQ(le.size(), 2u);
+
+    auto be = read_bytes(kBytes, sizeof(kBytes));
+    EXPECT_EQ(bloaty::ReadEndian<uint16_t>(&be, bloaty::Endian::kBig), 0x1234u);
+    EXPECT_EQ(bloaty::ReadEndian<uint32_t>(&be, bloaty::Endian::kBig),
+              0x56789abcu);
+    EXPECT_EQ(be.size(), 2u);
+
+    auto be64 = read_bytes(kBytes, sizeof(kBytes));
+    EXPECT_EQ(bloaty::ReadEndian<uint64_t>(&be64, bloaty::Endian::kBig),
+              0x123456789abcdef0ULL);
+    auto le64 = read_bytes(kBytes, sizeof(kBytes));
+    EXPECT_EQ(bloaty::ReadEndian<uint64_t>(&le64, bloaty::Endian::kLittle),
+              0xf0debc9a78563412ULL);
+  }
+
+  {
+    const unsigned char kSignedBE[] = {0xff, 0xf0, 0x80, 0x00, 0x00,
+                                       0x00, 0xff, 0xff, 0xff, 0xff,
+                                       0xff, 0xff, 0xff, 0xf0};
+    auto s = read_bytes(kSignedBE, sizeof(kSignedBE));
+    EXPECT_EQ(bloaty::ReadEndian<int16_t>(&s, bloaty::Endian::kBig), -16);
+    EXPECT_EQ(bloaty::ReadEndian<int32_t>(&s, bloaty::Endian::kBig), INT32_MIN);
+    EXPECT_EQ(bloaty::ReadEndian<int64_t>(&s, bloaty::Endian::kBig), -16);
+    EXPECT_TRUE(s.empty());
+  }
+
+  {
+    const unsigned char kThree[] = {0x01, 0x02, 0x03, 0xaa};
+    auto be3 = read_bytes(kThree, sizeof(kThree));
+    EXPECT_EQ(bloaty::ReadUint24(&be3, bloaty::Endian::kBig), 0x010203u);
+    EXPECT_EQ(be3.size(), 1u);
+    EXPECT_EQ(bloaty::ReadEndian<uint8_t>(&be3, bloaty::Endian::kBig), 0xaau);
+
+    auto le3 = read_bytes(kThree, sizeof(kThree));
+    EXPECT_EQ(bloaty::ReadUint24(&le3, bloaty::Endian::kLittle), 0x030201u);
+    EXPECT_EQ(le3.size(), 1u);
+    EXPECT_EQ(bloaty::ReadEndian<uint8_t>(&le3, bloaty::Endian::kLittle),
+              0xaau);
+  }
+
+  {
+    const unsigned char kShort[] = {0x01, 0x02};
+    auto s1 = read_bytes(kShort, sizeof(kShort));
+    EXPECT_THROW(bloaty::ReadUint24(&s1, bloaty::Endian::kBig), bloaty::Error);
+    auto s2 = read_bytes(kShort, sizeof(kShort));
+    EXPECT_THROW(bloaty::ReadEndian<uint32_t>(&s2, bloaty::Endian::kBig),
+                 bloaty::Error);
+  }
+}
+
 TEST(UtilTest, CheckedAlignUp) {
   EXPECT_EQ(bloaty::CheckedAlignUp(0, 4), 0ULL);
   EXPECT_EQ(bloaty::CheckedAlignUp(1, 4), 4ULL);

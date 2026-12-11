@@ -184,6 +184,12 @@ class ElfFile {
 
   bool is_64bit() const { return is_64bit_; }
   bool is_native_endian() const { return is_native_endian_; }
+  Endian endian() const {
+    Endian native = GetMachineEndian();
+    return is_native_endian_
+               ? native
+               : (native == Endian::kLittle ? Endian::kBig : Endian::kLittle);
+  }
 
   template <class T32, class T64, class Munger>
   void ReadStruct(std::string_view contents, uint64_t offset, Munger munger,
@@ -1107,9 +1113,11 @@ static void ReadELFTables(const InputFile& file, RangeSink* sink) {
                  // fde entries from there). But these section names should be
                  // standard enough that this approach works also.
                  if (section.GetName() == ".eh_frame") {
-                   ReadEhFrame(section.contents(), sink, elf.is_64bit());
+                   ReadEhFrame(section.contents(), sink, elf.is_64bit(),
+                               elf.endian());
                  } else if (section.GetName() == ".eh_frame_hdr") {
-                   ReadEhFrameHdr(section.contents(), sink, elf.is_64bit());
+                   ReadEhFrameHdr(section.contents(), sink, elf.is_64bit(),
+                                  elf.endian());
                  }
                }
              });
@@ -1288,6 +1296,7 @@ void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf,
   assert(elf.IsOpen());
   dwarf->file = &file;
   dwarf->open = &ReadDWARFSections;
+  dwarf->endian = elf.endian();
   for (Elf64_Xword i = 1; i < elf.section_count(); i++) {
     ElfFile::Section section;
     elf.ReadSection(i, &section);
