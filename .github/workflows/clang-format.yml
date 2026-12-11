@@ -7,12 +7,14 @@ on:
     paths:
       - '**.cc'
       - '**.h'
+      - '!third_party/**'
   pull_request:
     branches:
       - main
     paths:
       - '**.cc'
       - '**.h'
+      - '!third_party/**'
 
 permissions:
   contents: read
@@ -30,7 +32,7 @@ jobs:
 
       - name: Check formatting of changed files
         run: |
-          CHANGED=$(git diff --diff-filter=d --name-only FETCH_HEAD -- '*.cc' '*.h')
+          CHANGED=$(git diff --diff-filter=d --name-only FETCH_HEAD -- '*.cc' '*.h' ':!third_party/')
 
           UNFORMATTED=
           for file in $CHANGED; do
