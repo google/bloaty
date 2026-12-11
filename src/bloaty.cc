@@ -296,6 +296,8 @@ class Rollup {
     row->vmpercent = 100;
     row->filepercent = 100;
     if (base) {
+      row->old_size.vm = base->vm_total_;
+      row->old_size.file = base->file_total_;
       row->size.vm -= base->vm_total_;
       row->size.file -= base->file_total_;
     }
@@ -541,6 +543,12 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
 
   if (SaturatingAbs(others_row.size.vm) > 0 ||
       SaturatingAbs(others_row.size.file) > 0) {
+    if (base) {
+      others_row.old_size.vm = others_base.vm_total_;
+      others_row.old_size.file = others_base.file_total_;
+      others_rollup.vm_total_ = others_base.vm_total_;
+      others_rollup.file_total_ = others_base.file_total_;
+    }
     child_rows.push_back(others_row);
     CheckedAdd(&others_rollup.vm_total_, others_row.size.vm);
     CheckedAdd(&others_rollup.file_total_, others_row.size.file);
