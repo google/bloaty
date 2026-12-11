@@ -1,0 +1,17 @@
+# RUN: %yaml2obj %s -o %t.obj
+# RUN: echo "not a json source map" > %t.map
+# RUN: not %bloaty --raw-map %t.obj --source-map=./sourcemap.wasm.map=%t.map -d compileunits 2>&1 | %FileCheck %s
+
+# A source map that does not start with '{' causes TryOpenSourceMapFile() to
+# return nullptr; Bloaty must throw an error instead of passing nullptr to
+# ObjectFile::set_debug_file().
+# CHECK: invalid source map file
+
+--- !WASM
+FileHeader:
+  Version:         0x1
+Sections:
+  - Type:            CUSTOM
+    Name:            sourceMappingURL
+    # ./sourcemap.wasm.map
+    Payload:         142E2F736F757263656D61702E7761736D2E6D6170

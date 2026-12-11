@@ -125,22 +125,6 @@ int SignOf(long val) {
   }
 }
 
-void CheckedAdd(int64_t* accum, int64_t val) {
-#if ABSL_HAVE_BUILTIN(__builtin_add_overflow)
-  if (__builtin_add_overflow(*accum, val, accum)) {
-    THROW("integer overflow");
-  }
-#else
-  bool safe = *accum < 0
-                  ? (val >= std::numeric_limits<int64_t>::min() - *accum)
-                  : (val <= std::numeric_limits<int64_t>::max() - *accum);
-  if (!safe) {
-    THROW("integer overflow");
-  }
-  *accum += val;
-#endif
-}
-
 static std::string CSVEscape(string_view str) {
   bool need_escape = false;
 
@@ -2021,6 +2005,9 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
       // The build id is not present in the source map file itself, so it must
       // be passed here.
       debug_file = TryOpenSourceMapFile(sourcemap_file, build_id);
+      if (!debug_file) {
+        THROWF("invalid source map file '$0'", sourcemap_iter->second);
+      }
       file->set_debug_file(debug_file.get());
       out_build_ids->push_back(build_id);
     }

@@ -181,11 +181,11 @@ void ForEachVLQSegment(std::string_view* data,
                               source_col));
     }
     values_count = new_values_count;
-    col += values[0];
+    CheckedAdd(&col, values[0]);
     if (values_count >= 4) {
-      source_file += values[1];
-      source_line += values[2];
-      source_col += values[3];
+      CheckedAdd(&source_file, values[1]);
+      CheckedAdd(&source_line, values[2]);
+      CheckedAdd(&source_col, values[3]);
     }
   }
 }
