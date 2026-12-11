@@ -375,13 +375,13 @@ class Rollup {
   void AddInternal(const std::vector<std::string>& names, size_t i,
                    uint64_t size, bool is_vmsize) {
     if (filter_regex_ != nullptr) {
-      // filter_regex_ is only set in the root rollup, which checks the full
-      // label hierarchy for a match to determine whether a region should be
-      // considered.
+      // filter_regex_ is only set in the root rollup, which checks the visible
+      // label hierarchy (starting at i, skipping the base map at names[0]) for
+      // a match to determine whether a region should be considered.
       bool any_matched = false;
 
-      for (const auto& name : names) {
-        if (ReImpl::PartialMatch(name, *filter_regex_)) {
+      for (size_t j = i; j < names.size(); ++j) {
+        if (ReImpl::PartialMatch(names[j], *filter_regex_)) {
           any_matched = true;
           break;
         }

@@ -92,7 +92,7 @@ class BloatyTest : public ::testing::Test {
         ASSERT_EQ(vmtotal, row.size.vm);
         ASSERT_EQ(filetotal, row.size.file);
       }
-    } else {
+    } else if (!is_toplevel) {
       // Count leaf rows.
       *count += 1;
     }
@@ -147,7 +147,12 @@ class BloatyTest : public ::testing::Test {
         ASSERT_TRUE(GetFileSize(filename, &size));
         total_input_size += size;
       }
-      ASSERT_EQ(top_row_->size.file, total_input_size);
+      if (!options.has_source_filter()) {
+        ASSERT_EQ(top_row_->filtered_size.file, 0);
+        ASSERT_EQ(top_row_->filtered_size.vm, 0);
+      }
+      ASSERT_EQ(top_row_->size.file + top_row_->filtered_size.file,
+                total_input_size);
     }
 
     int rows = 0;
