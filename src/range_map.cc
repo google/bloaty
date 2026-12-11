@@ -128,7 +128,8 @@ bool RangeMap::TryGetLabelForRange(uint64_t addr, uint64_t size,
 
 bool RangeMap::TryGetSize(uint64_t addr, uint64_t* size) const {
   auto iter = mappings_.find(addr);
-  if (iter == mappings_.end()) {
+  if (iter == mappings_.end() || iter->second.size == kUnknownSize ||
+      iter->second.HasFallbackLabel()) {
     return false;
   } else {
     *size = iter->second.size;

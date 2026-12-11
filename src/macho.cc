@@ -529,7 +529,8 @@ void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
     auto sym = ReadStructAndAdvance<NList>(&symtab);
     string_view sym_range(sym_start, sizeof(NList));
 
-    if (sym.n_type & N_STAB || sym.n_value == 0) {
+    if ((sym.n_type & N_STAB) || (sym.n_type & N_TYPE) != N_SECT ||
+        sym.n_value == 0) {
       continue;
     }
 
@@ -692,11 +693,12 @@ class MachOObjectFile : public ObjectFile {
           CheckNotObject("compileunits", sink);
           DualMap symbol_map;
           NameMunger empty_munger;
-          RangeSink symbol_sink(&debug_file().file_data(), sink->options(),
+          RangeSink symbol_sink(&sink->input_file(), sink->options(),
                                 DataSource::kRawSymbols,
                                 &sinks[0]->MapAtIndex(0), nullptr);
           symbol_sink.AddOutput(&symbol_map, &empty_munger);
           ParseSymbols(debug_file().file_data().data(), &symbol_sink);
+          AddMachOFallback(&symbol_sink);
           dwarf::File dwarf;
           ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf, sink);
           ReadDWARFCompileUnits(dwarf, symbol_map, sink);

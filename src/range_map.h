@@ -101,8 +101,10 @@ class RangeMap {
   bool TryGetLabelForRange(uint64_t addr, uint64_t size,
                            std::string* label) const;
 
-  // Looks for a range that starts exactly on |addr|.  If it exists, returns
-  // true and sets |size| to its size.
+  // Looks for a range that starts exactly on |addr| with a known, non-fallback
+  // size.  If it exists, returns true and sets |size| to its size.  Returns
+  // false if no range starts at |addr|, its size is kUnknownSize, or it has a
+  // fallback label.
   bool TryGetSize(uint64_t addr, uint64_t* size) const;
 
   std::string DebugString() const;

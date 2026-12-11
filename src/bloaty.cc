@@ -1237,6 +1237,9 @@ void RangeSink::AddFileRange(const char* analyzer, string_view name,
 void RangeSink::AddFileRangeForVMAddr(const char* analyzer,
                                       uint64_t label_from_vmaddr,
                                       string_view file_range) {
+  if (!FileContainsPointer(file_range.data())) {
+    return;
+  }
   uint64_t file_offset = file_range.data() - file_->data().data();
   bool verbose = IsVerboseForFileRange(file_offset, file_range.size());
   if (verbose) {
