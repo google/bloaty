@@ -348,3 +348,33 @@ TEST_F(BloatyTest, SourceFilterSkipsBaseMap) {
   EXPECT_EQ(top_row_->size.vm, 0);
   EXPECT_EQ(top_row_->filtered_size.vm, total_vm);
 }
+
+TEST_F(BloatyTest, SourceFilterMultiFile) {
+  std::string file1 = "05-binary.bin";
+  std::string file2 = "07-binary-stripped.bin";
+
+  RunBloaty({"bloaty", "-d", "symbols", "--source-filter=^bar_x$", file1});
+  int64_t vm1 = top_row_->size.vm;
+  int64_t file_included1 = top_row_->size.file;
+  int64_t filtered_vm1 = top_row_->filtered_size.vm;
+  int64_t filtered_file1 = top_row_->filtered_size.file;
+  ASSERT_GT(filtered_vm1, 0);
+  ASSERT_GT(filtered_file1, 0);
+
+  RunBloaty({"bloaty", "-d", "symbols", "--source-filter=^bar_x$", file2});
+  int64_t vm2 = top_row_->size.vm;
+  int64_t file_included2 = top_row_->size.file;
+  int64_t filtered_vm2 = top_row_->filtered_size.vm;
+  int64_t filtered_file2 = top_row_->filtered_size.file;
+  ASSERT_GT(filtered_vm2, 0);
+  ASSERT_GT(filtered_file2, 0);
+
+  // Passing multiple files merges per-thread Rollups via Rollup::Add().
+  RunBloaty({"bloaty", "-d", "symbols", "--source-filter=^bar_x$", file1, file2,
+             file1, file2});
+  EXPECT_EQ(top_row_->size.vm, 2 * (vm1 + vm2));
+  EXPECT_EQ(top_row_->size.file, 2 * (file_included1 + file_included2));
+  EXPECT_EQ(top_row_->filtered_size.vm, 2 * (filtered_vm1 + filtered_vm2));
+  EXPECT_EQ(top_row_->filtered_size.file,
+            2 * (filtered_file1 + filtered_file2));
+}

@@ -321,10 +321,12 @@ class Rollup {
 
   void SetFilterRegex(const ReImpl* regex) { filter_regex_ = regex; }
 
-  // Add the values in "other" from this.
+  // Add the values in "other" to this.
   void Add(const Rollup& other) {
-    vm_total_ += other.vm_total_;
-    file_total_ += other.file_total_;
+    CheckedAdd(&vm_total_, other.vm_total_);
+    CheckedAdd(&file_total_, other.file_total_);
+    CheckedAdd(&filtered_vm_total_, other.filtered_vm_total_);
+    CheckedAdd(&filtered_file_total_, other.filtered_file_total_);
 
     for (const auto& other_child : other.children_) {
       auto& child = children_[other_child.first];

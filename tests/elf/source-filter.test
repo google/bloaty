@@ -2,7 +2,8 @@
 # --domain=both, --domain=file, and --domain=vm, omits it when unfiltered,
 # and matches only user-requested data sources (not the hidden base map).
 #
-# RUN: %yaml2obj %s -o %t.o
+# RUN: %yaml2obj --docnum=1 %s -o %t.o
+# RUN: %yaml2obj --docnum=2 %s -o %t2.o
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=both | %FileCheck %s --check-prefix=BOTH
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=file | %FileCheck %s --check-prefix=FILE
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=VM
@@ -12,6 +13,8 @@
 # RUN: %bloaty %t.o -d sections,rawsymbols --source-filter='^\.text$' --domain=vm | %FileCheck %s --check-prefix=HIER-SEC
 # RUN: %bloaty %t.o -d sections,rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=HIER-SYM
 # RUN: %bloaty %t.o -d sections,rawsymbols --source-filter=LOAD --domain=vm | %FileCheck %s --check-prefix=NO-BASEMAP
+# RUN: %bloaty %t.o %t2.o -d rawsymbols --source-filter=^keep$ --domain=both | %FileCheck %s --check-prefix=MULTI-BOTH
+# RUN: %bloaty %t.o %t2.o -d rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=MULTI-VM
 
 --- !ELF
 FileHeader:
@@ -46,6 +49,41 @@ Symbols:
     Binding:         STB_GLOBAL
     Value:           0x1010
     Size:            0x30
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1000
+    AddressAlign:    0x10
+    Size:            0x70
+Symbols:
+  - Name:            keep
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1000
+    Size:            0x20
+  - Name:            drop_other
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1020
+    Size:            0x50
 ...
 
 # BOTH: keep
@@ -84,3 +122,15 @@ Symbols:
 # HIER-SYM-NOT: drop_me
 # HIER-SYM: 100.0% 16 TOTAL
 # HIER-SYM: Filtering enabled (source_filter); omitted 48 of entries
+
+# MULTI-BOTH: 100.0% {{[0-9]+}} 100.0% 48 keep
+# MULTI-BOTH-NOT: drop_me
+# MULTI-BOTH-NOT: drop_other
+# MULTI-BOTH: 100.0% {{[0-9]+}} 100.0% 48 TOTAL
+# MULTI-BOTH: Filtering enabled (source_filter); omitted file = {{[0-9.]+}}Ki, vm = 128 of entries
+
+# MULTI-VM: 100.0% 48 keep
+# MULTI-VM-NOT: drop_me
+# MULTI-VM-NOT: drop_other
+# MULTI-VM: 100.0% 48 TOTAL
+# MULTI-VM: Filtering enabled (source_filter); omitted 128 of entries
