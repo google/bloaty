@@ -55,7 +55,8 @@ void RunBloaty(const InputFileFactory& factory,
   std::string error;
   options.add_data_source(data_source);
   options.add_filename("dummy_filename");
-  bloaty::BloatyMain(options, factory, &output, &error);
+  bloaty::BloatyMain(options, factory, bloaty::OutputOptions(), &output,
+                     &error);
 }
 
 }  // namespace bloaty

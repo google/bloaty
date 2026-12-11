@@ -75,7 +75,6 @@ namespace bloaty {
 // otherwise.  We would make this thread_local but that's not supported on OS X
 // right now.
 int verbose_level = 0;
-ShowDomain show = ShowDomain::kShowBoth;
 
 struct DataSourceDefinition {
   DataSource number;
@@ -1544,7 +1543,8 @@ struct ConfiguredDataSource {
 
 class Bloaty {
  public:
-  Bloaty(const InputFileFactory& factory, const Options& options);
+  Bloaty(const InputFileFactory& factory, const Options& options,
+         ShowDomain show_domain);
   Bloaty(const Bloaty&) = delete;
   Bloaty& operator=(const Bloaty&) = delete;
 
@@ -1613,6 +1613,7 @@ class Bloaty {
 
   const InputFileFactory& file_factory_;
   const Options options_;
+  const ShowDomain show_domain_;
 
   // All data sources, indexed by name.
   // Contains both built-in sources and custom sources.
@@ -1637,9 +1638,11 @@ class Bloaty {
   std::unique_ptr<google::protobuf::Arena> arena_;
 };
 
-Bloaty::Bloaty(const InputFileFactory& factory, const Options& options)
+Bloaty::Bloaty(const InputFileFactory& factory, const Options& options,
+               ShowDomain show_domain)
     : file_factory_(factory),
       options_(options),
+      show_domain_(show_domain),
       arena_(std::make_unique<google::protobuf::Arena>()) {
   AddBuiltInSources(data_sources, options);
 }
@@ -2054,11 +2057,11 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
 
   if (verbose_level > 0 || options_.dump_raw_map()) {
     printf("Maps for %s:\n\n", filename.c_str());
-    if (show != ShowDomain::kShowVM) {
+    if (show_domain_ != ShowDomain::kShowVM) {
       printf("FILE MAP:\n");
       maps.PrintFileMaps();
     }
-    if (show != ShowDomain::kShowFile) {
+    if (show_domain_ != ShowDomain::kShowFile) {
       printf("VM MAP:\n");
       maps.PrintVMMaps();
     }
@@ -2426,11 +2429,11 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
     } else if (args.TryParseOption("--domain", &option)) {
       has_domain = true;
       if (option == "vm") {
-        show = output_options->show = ShowDomain::kShowVM;
+        output_options->show = ShowDomain::kShowVM;
       } else if (option == "file") {
-        show = output_options->show = ShowDomain::kShowFile;
+        output_options->show = ShowDomain::kShowFile;
       } else if (option == "both") {
-        show = output_options->show = ShowDomain::kShowBoth;
+        output_options->show = ShowDomain::kShowBoth;
       } else {
         THROWF("unknown value for --domain: $0", option);
       }
@@ -2467,7 +2470,7 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
       return false;
     } else if (args.TryParseFlag("--version")) {
       printf("Bloaty McBloatface 1.1\n");
-      exit(0);
+      return false;
     } else if (absl::StartsWith(args.Arg(), "-")) {
       if (skip_unknown) {
         args.ConsumeAndSaveArg();
@@ -2510,6 +2513,7 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
 
 bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
                   OutputOptions* output_options, std::string* error) {
+  error->clear();
   try {
     return DoParseOptions(skip_unknown, argc, argv, options, output_options);
   } catch (const bloaty::Error& e) {
@@ -2519,8 +2523,8 @@ bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
 }
 
 void BloatyDoMain(const Options& options, const InputFileFactory& file_factory,
-                  RollupOutput* output) {
-  bloaty::Bloaty bloaty(file_factory, options);
+                  const OutputOptions& output_options, RollupOutput* output) {
+  bloaty::Bloaty bloaty(file_factory, options, output_options.show);
 
   if (options.filename_size() == 0) {
     THROW("must specify at least one file");
@@ -2575,9 +2579,10 @@ void BloatyDoMain(const Options& options, const InputFileFactory& file_factory,
 }
 
 bool BloatyMain(const Options& options, const InputFileFactory& file_factory,
-                RollupOutput* output, std::string* error) {
+                const OutputOptions& output_options, RollupOutput* output,
+                std::string* error) {
   try {
-    BloatyDoMain(options, file_factory, output);
+    BloatyDoMain(options, file_factory, output_options, output);
     return true;
   } catch (const bloaty::Error& e) {
     error->assign(e.what());

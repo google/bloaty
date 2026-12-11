@@ -175,7 +175,8 @@ class BloatyTest : public ::testing::Test {
     top_row_ = &output_->toplevel_row();
     std::string error;
     bloaty::MmapInputFileFactory factory;
-    if (bloaty::BloatyMain(options, factory, output_.get(), &error)) {
+    if (bloaty::BloatyMain(options, factory, output_options, output_.get(),
+                           &error)) {
       CheckConsistency(options);
       output_->Print(output_options, &std::cerr);
       return true;

@@ -501,7 +501,8 @@ struct RollupOutput {
 bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
                   OutputOptions* output_options, std::string* error);
 bool BloatyMain(const Options& options, const InputFileFactory& file_factory,
-                RollupOutput* output, std::string* error);
+                const OutputOptions& output_options, RollupOutput* output,
+                std::string* error);
 
 }  // namespace bloaty
 

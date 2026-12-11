@@ -33,7 +33,8 @@ int main(int argc, char* argv[]) {
 
   bloaty::RollupOutput output;
   bloaty::MmapInputFileFactory mmap_factory;
-  if (!bloaty::BloatyMain(options, mmap_factory, &output, &error)) {
+  if (!bloaty::BloatyMain(options, mmap_factory, output_options, &output,
+                          &error)) {
     if (!error.empty()) {
       fprintf(stderr, "bloaty: %s\n", error.c_str());
     }
