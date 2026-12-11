@@ -510,8 +510,7 @@ void ParseLoadCommands(RangeSink* sink) {
 }
 
 template <class NList>
-void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, SymbolTable* table,
-                                 RangeSink* sink) {
+void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
   auto symtab_cmd = ReadStruct<symtab_command>(cmd.command_data);
 
   // Validate that nsyms count doesn't cause overflow or exceed file size
@@ -542,11 +541,6 @@ void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, SymbolTable* table,
                        ItaniumDemangle(name, sink->data_source()));
     }
 
-    if (table) {
-      table->insert(std::make_pair(
-          name, std::make_pair(sym.n_value, RangeSink::kUnknownSize)));
-    }
-
     // Capture the trailing NULL.
     name = string_view(name.data(), name.size() + 1);
     sink->AddFileRangeForVMAddr("macho_symtab_name", sym.n_value, name);
@@ -554,14 +548,14 @@ void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, SymbolTable* table,
   }
 }
 
-void ParseSymbols(string_view file_data, SymbolTable* symtab, RangeSink* sink) {
-  ForEachLoadCommand(file_data, sink, [symtab, sink](const LoadCommand& cmd) {
+void ParseSymbols(string_view file_data, RangeSink* sink) {
+  ForEachLoadCommand(file_data, sink, [sink](const LoadCommand& cmd) {
     switch (cmd.cmd) {
       case LC_SYMTAB:
         if (cmd.is64bit) {
-          ParseSymbolsFromSymbolTable<nlist_64>(cmd, symtab, sink);
+          ParseSymbolsFromSymbolTable<nlist_64>(cmd, sink);
         } else {
-          ParseSymbolsFromSymbolTable<struct nlist>(cmd, symtab, sink);
+          ParseSymbolsFromSymbolTable<struct nlist>(cmd, sink);
         }
         break;
       case LC_DYSYMTAB:
@@ -692,22 +686,21 @@ class MachOObjectFile : public ObjectFile {
         case DataSource::kRawSymbols:
         case DataSource::kShortSymbols:
         case DataSource::kFullSymbols:
-          ParseSymbols(debug_file().file_data().data(), nullptr, sink);
+          ParseSymbols(debug_file().file_data().data(), sink);
           break;
         case DataSource::kCompileUnits: {
           CheckNotObject("compileunits", sink);
-          SymbolTable symtab;
           DualMap symbol_map;
           NameMunger empty_munger;
           RangeSink symbol_sink(&debug_file().file_data(), sink->options(),
                                 DataSource::kRawSymbols,
                                 &sinks[0]->MapAtIndex(0), nullptr);
           symbol_sink.AddOutput(&symbol_map, &empty_munger);
-          ParseSymbols(debug_file().file_data().data(), &symtab, &symbol_sink);
+          ParseSymbols(debug_file().file_data().data(), &symbol_sink);
           dwarf::File dwarf;
           ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf, sink);
           ReadDWARFCompileUnits(dwarf, symbol_map, sink);
-          ParseSymbols(sink->input_file().data(), nullptr, sink);
+          ParseSymbols(sink->input_file().data(), sink);
           break;
         }
         case DataSource::kInlines: {
