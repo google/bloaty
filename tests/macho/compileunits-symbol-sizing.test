@@ -1,0 +1,152 @@
+# Regression test for Mach-O compileunits symbol bounding (issue #176):
+# Mach-O nlist entries have no symbol size, so unsized symbols must be bounded
+# against the next symbol and section end instead of leaking
+# RangeMap::kUnknownSize to DWARF DW_AT_location lookup.
+#
+# RUN: %yaml2obj --docnum=1 %s -o %t.bin
+# RUN: %yaml2obj --docnum=2 %s -o %t.dsym
+# RUN: %bloaty %t.bin --debug-file=%t.dsym -d compileunits --raw-map --domain=vm -v 2>&1 | %FileCheck %s --check-prefix=CU64
+# RUN: %bloaty %t.bin --debug-file=%t.dsym -d compileunits,sections,symbols --csv | %FileCheck %s --check-prefix=HIER64
+
+# Verify separate dSYM triggers no cross-buffer pointer-subtraction warnings.
+# CU64-NOT: extends beyond base map
+# CU64: VM MAP:
+# CU64: 100002000-100002010{{[[:space:]]+}}16{{[[:space:]]+}}pngerror.c
+# CU64: 100002010-100006000{{[[:space:]]+}}16368{{[[:space:]]+}}[__TEXT,__const]
+# CU64: 100010000-100010ff0{{[[:space:]]+}}4080{{[[:space:]]+}}[__DATA,__data]
+# CU64: 100010ff0-100011000{{[[:space:]]+}}16{{[[:space:]]+}}pngerror.c
+# CU64: 100011000-100012000{{[[:space:]]+}}4096{{[[:space:]]+}}[__DATA,__objc_const]
+# CU64: 100012000-100012004{{[[:space:]]+}}4{{[[:space:]]+}}bss_unit.c
+# CU64: 100012004-100013000{{[[:space:]]+}}4092{{[[:space:]]+}}[__DATA,__bss]
+
+# Unrelated symbols must stay under fallback sections, never under nearby CUs.
+# HIER64: compileunits,sections,symbols,vmsize,filesize
+# HIER64-DAG: pngerror.c,"__TEXT,__const",_png_digit,16,16
+# HIER64-DAG: "[__TEXT,__const]","__TEXT,__const",_unrelated_tbl,16368,16368
+# HIER64-DAG: pngerror.c,"__DATA,__data",_last_sym,16,16
+# HIER64-DAG: bss_unit.c,"__DATA,__bss",_bss_flag,4,0
+# HIER64-DAG: "[__DATA,__bss]","__DATA,__bss",_bss_rest,4092,0
+# HIER64-NOT: pngerror.c,"__TEXT,__const",_unrelated_tbl
+# HIER64-NOT: bss_unit.c,"__DATA,__bss",_bss_rest
+
+## Doc 1: Stripped 64-bit Mach-O executable
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  { magic: 0xFEEDFACF, cputype: 0x100000C, cpusubtype: 0x0, filetype: 0x2,
+    ncmds: 4, sizeofcmds: 560, flags: 0x0, reserved: 0x0 }
+LoadCommands:
+  - { cmd: LC_SEGMENT_64, cmdsize: 72, segname: __PAGEZERO, vmaddr: 0x0,
+      vmsize: 0x100000000, fileoff: 0, filesize: 0, maxprot: 0, initprot: 0,
+      nsects: 0, flags: 0 }
+  - cmd: LC_SEGMENT_64
+    cmdsize: 152
+    segname: __TEXT
+    vmaddr: 0x100000000
+    vmsize: 0x6000
+    fileoff: 0
+    filesize: 0x6000
+    maxprot: 5
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - { sectname: __const, segname: __TEXT, addr: 0x100002000, size: 0x4000,
+          offset: 0x2000, align: 2, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+  - cmd: LC_SEGMENT_64
+    cmdsize: 312
+    segname: __DATA
+    vmaddr: 0x100010000
+    vmsize: 0x3000
+    fileoff: 0x6000
+    filesize: 0x2000
+    maxprot: 3
+    initprot: 3
+    nsects: 3
+    flags: 0
+    Sections:
+      - { sectname: __data, segname: __DATA, addr: 0x100010000, size: 0x1000,
+          offset: 0x6000, align: 3, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __objc_const, segname: __DATA, addr: 0x100011000, size: 0x1000,
+          offset: 0x7000, align: 3, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __bss, segname: __DATA, addr: 0x100012000, size: 0x1000,
+          offset: 0, align: 2, reloff: 0, nreloc: 0, flags: 0x1,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+  - { cmd: LC_UUID, cmdsize: 24, uuid: 11223344-5566-7788-99AA-BBCCDDEEFF00 }
+...
+
+## Doc 2: Matching 64-bit Mach-O dSYM
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  { magic: 0xFEEDFACF, cputype: 0x100000C, cpusubtype: 0x0, filetype: 0xA,
+    ncmds: 4, sizeofcmds: 432, flags: 0x0, reserved: 0x0 }
+LoadCommands:
+  - { cmd: LC_UUID, cmdsize: 24, uuid: 11223344-5566-7788-99AA-BBCCDDEEFF00 }
+  - { cmd: LC_SYMTAB, cmdsize: 24, symoff: 0x1000, nsyms: 7, stroff: 0x1070,
+      strsize: 92 }
+  - { cmd: LC_SEGMENT_64, cmdsize: 72, segname: __LINKEDIT, vmaddr: 0x100015000,
+      vmsize: 0x1000, fileoff: 0x1000, filesize: 204, maxprot: 1, initprot: 1,
+      nsects: 0, flags: 0 }
+  - cmd: LC_SEGMENT_64
+    cmdsize: 312
+    segname: __DWARF
+    vmaddr: 0x100016000
+    vmsize: 0x1000
+    fileoff: 8192
+    filesize: 104
+    maxprot: 7
+    initprot: 3
+    nsects: 3
+    flags: 0
+    Sections:
+      - { sectname: __debug_info, segname: __DWARF, addr: 0x100016000, size: 67,
+          offset: 8192, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __debug_abbrev, segname: __DWARF, addr: 0x100016043, size: 15,
+          offset: 8259, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __debug_str, segname: __DWARF, addr: 0x100016052, size: 22,
+          offset: 8274, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+LinkEditData:
+  NameList:
+    - { n_strx: 1,  n_type: 0xE, n_sect: 1, n_desc: 0, n_value: 0x100002000 }
+    - { n_strx: 12, n_type: 0xE, n_sect: 1, n_desc: 0, n_value: 0x100002000 }
+    - { n_strx: 29, n_type: 0xF, n_sect: 1, n_desc: 0, n_value: 0x100002010 }
+    - { n_strx: 44, n_type: 0x3, n_sect: 0, n_desc: 0, n_value: 0x100002008 }
+    - { n_strx: 55, n_type: 0xE, n_sect: 2, n_desc: 0, n_value: 0x100010FF0 }
+    - { n_strx: 65, n_type: 0xE, n_sect: 4, n_desc: 0, n_value: 0x100012000 }
+    - { n_strx: 75, n_type: 0xF, n_sect: 4, n_desc: 0, n_value: 0x100012004 }
+  StringTable:
+    [ '', '_png_digit', '_png_digit_alias', '_unrelated_tbl', '_abs_const',
+      '_last_sym', '_bss_flag', '_bss_rest' ]
+DWARF:
+  debug_str: [ 'pngerror.c', 'bss_unit.c' ]
+  debug_abbrev:
+    - ID: 0
+      Table:
+        - { Code: 0x1, Tag: DW_TAG_compile_unit, Children: DW_CHILDREN_yes,
+            Attributes: [ { Attribute: DW_AT_name, Form: DW_FORM_strp } ] }
+        - { Code: 0x2, Tag: DW_TAG_variable, Children: DW_CHILDREN_no,
+            Attributes: [ { Attribute: DW_AT_location, Form: DW_FORM_exprloc } ] }
+  debug_info:
+    - Version: 4
+      AbbrevTableID: 0
+      AddrSize: 8
+      Entries:
+        - { AbbrCode: 0x1, Values: [ { Value: 0 } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 9, BlockData: [3, 0, 32, 0, 0, 1, 0, 0, 0] } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 9, BlockData: [3, 240, 15, 1, 0, 1, 0, 0, 0] } ] }
+        - { AbbrCode: 0x0 }
+    - Version: 4
+      AbbrevTableID: 0
+      AddrSize: 8
+      Entries:
+        - { AbbrCode: 0x1, Values: [ { Value: 11 } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 9, BlockData: [3, 0, 32, 1, 0, 1, 0, 0, 0] } ] }
+        - { AbbrCode: 0x0 }
+...

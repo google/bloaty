@@ -362,4 +362,45 @@ TEST_F(RangeMapTest, UnknownTranslation) {
                                       });
 }
 
+TEST_F(RangeMapTest, TryGetSize) {
+  map_.AddRange(100, 20, "exact");
+  map_.AddRange(150, 30, "[__TEXT,__const]");
+  map_.AddRange(200, kUnknownSize, "sparse_unknown");
+  map_.AddRange(250, 10, "after_gap");
+  map_.AddRange(300, kUnknownSize, "trailing_unknown");
+
+  uint64_t size = 0;
+  ASSERT_TRUE(map_.TryGetSize(100, &size));
+  ASSERT_EQ(size, 20);
+  ASSERT_FALSE(map_.TryGetSize(105, &size));
+  ASSERT_FALSE(map_.TryGetSize(120, &size));
+
+  // Fallback entries must not be returned as concrete symbol sizes.
+  ASSERT_FALSE(map_.TryGetSize(150, &size));
+
+  // Unknown-size entries must neither leak kUnknownSize nor fabricate a size
+  // spanning an unmapped gap up to the next entry.
+  ASSERT_FALSE(map_.TryGetSize(200, &size));
+  ASSERT_FALSE(map_.TryGetSize(300, &size));
+
+  ASSERT_TRUE(map_.TryGetSize(250, &size));
+  ASSERT_EQ(size, 10);
+
+  // Once a covering fallback range resolves an unknown-size entry, TryGetSize
+  // returns the resolved concrete size while rejecting the fallback gap.
+  map_.AddRange(190, 40, "[section_fallback]");
+  ASSERT_FALSE(map_.TryGetSize(190, &size));
+  ASSERT_TRUE(map_.TryGetSize(200, &size));
+  ASSERT_EQ(size, 30);
+
+  // When a covering range extends past a subsequent entry, the resolved size
+  // is clamped at the next entry's start.
+  map_.AddRange(400, kUnknownSize, "clamped_unknown");
+  map_.AddRange(425, 15, "next_entry");
+  ASSERT_FALSE(map_.TryGetSize(400, &size));
+  map_.AddRange(400, 100, "[wide_fallback]");
+  ASSERT_TRUE(map_.TryGetSize(400, &size));
+  ASSERT_EQ(size, 25);
+}
+
 }  // namespace bloaty
