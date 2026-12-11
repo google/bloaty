@@ -15,10 +15,12 @@
 #ifndef BLOATY_UTIL_H_
 #define BLOATY_UTIL_H_
 
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
 
+#include "absl/base/config.h"
 #include "absl/numeric/int128.h"
 #include "absl/strings/substitute.h"
 
@@ -79,6 +81,23 @@ inline uint64_t CheckedAdd(uint64_t a, uint64_t b) {
     THROW("integer overflow in addition");
   }
   return static_cast<uint64_t>(c_128);
+}
+
+template <class T>
+std::enable_if_t<std::is_signed_v<T> && std::is_integral_v<T>, void> CheckedAdd(
+    T* accum, std::type_identity_t<T> val) {
+#if ABSL_HAVE_BUILTIN(__builtin_add_overflow)
+  if (__builtin_add_overflow(*accum, val, accum)) {
+    THROW("integer overflow");
+  }
+#else
+  bool safe = *accum < 0 ? (val >= std::numeric_limits<T>::min() - *accum)
+                         : (val <= std::numeric_limits<T>::max() - *accum);
+  if (!safe) {
+    THROW("integer overflow");
+  }
+  *accum += val;
+#endif
 }
 
 inline uint64_t CheckedMul(uint64_t a, uint64_t b) {
