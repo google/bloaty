@@ -1,0 +1,87 @@
+# Test [N Others] diff-mode percentage and CSV/TSV original/current size
+# calculation for both shrinking and growing collapsed rows.
+#
+# RUN: %yaml2obj --docnum=1 %s -o %t.base.o
+# RUN: %yaml2obj --docnum=2 %s -o %t.new.o
+# RUN: %bloaty %t.new.o -- %t.base.o -d rawsymbols -n 1 | %FileCheck %s --check-prefix=SHRINK
+# RUN: %bloaty %t.new.o -- %t.base.o -d rawsymbols -n 1 --csv | %FileCheck %s --check-prefix=SHRINK-CSV
+# RUN: %bloaty %t.base.o -- %t.new.o -d rawsymbols -n 1 | %FileCheck %s --check-prefix=GROW
+# RUN: %bloaty %t.base.o -- %t.new.o -d rawsymbols -n 1 --tsv | %FileCheck %s --check-prefix=GROW-TSV
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Size:            0xe0
+Symbols:
+  - Name:            sym_a
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0x0
+    Size:            0x40
+  - Name:            sym_b
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0x40
+    Size:            0x80
+  - Name:            sym_del
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0xc0
+    Size:            0x20
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Size:            0x130
+Symbols:
+  - Name:            sym_a
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0x0
+    Size:            0xc0
+  - Name:            sym_b
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0xc0
+    Size:            0x40
+  - Name:            sym_new
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0x100
+    Size:            0x30
+...
+
+# SHRINK:          FILE SIZE        VM SIZE
+# SHRINK-NEXT:  --------------  --------------
+# SHRINK-NEXT:   +136%    +128  +200%    +128    sym_a
+# SHRINK-NEXT:  -21.5%     -48 -30.0%     -48    [3 Others]
+# SHRINK-NEXT:    +11%     +80   +36%     +80    TOTAL
+
+# SHRINK-CSV:      rawsymbols,vmsize,filesize,original_vmsize,original_filesize,current_vmsize,current_filesize
+# SHRINK-CSV-NEXT: sym_a,128,128,64,94,192,222
+# SHRINK-CSV-NEXT: [3 Others],-48,-48,160,223,112,175
+
+# GROW:            FILE SIZE        VM SIZE
+# GROW-NEXT:    --------------  --------------
+# GROW-NEXT:     +27%     +48   +43%     +48    [3 Others]
+# GROW-NEXT:   -57.7%    -128 -66.7%    -128    sym_a
+# GROW-NEXT:    -9.5%     -80 -26.3%     -80    TOTAL
+
+# GROW-TSV:        rawsymbols	vmsize	filesize	original_vmsize	original_filesize	current_vmsize	current_filesize
+# GROW-TSV-NEXT:   [3 Others]	48	48	112	175	160	223
+# GROW-TSV-NEXT:   sym_a	-128	-128	192	222	64	94

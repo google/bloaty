@@ -291,6 +291,22 @@ TEST_F(BloatyTest, DiffMode) {
                              std::make_tuple("foo_y", 4, 0)});
 }
 
+TEST_F(BloatyTest, DiffModeTotalOldSize) {
+  RunBloaty({"bloaty", "03-simple.a", "-d", "symbols"});
+  int64_t base_vm = top_row_->size.vm;
+  int64_t base_file = top_row_->size.file;
+
+  RunBloaty({"bloaty", "06-diff.a", "-d", "symbols"});
+  int64_t new_vm = top_row_->size.vm;
+  int64_t new_file = top_row_->size.file;
+
+  RunBloaty({"bloaty", "06-diff.a", "--", "03-simple.a", "-d", "symbols"});
+  EXPECT_EQ(top_row_->old_size.vm, base_vm);
+  EXPECT_EQ(top_row_->old_size.file, base_file);
+  EXPECT_EQ(top_row_->old_size.vm + top_row_->size.vm, new_vm);
+  EXPECT_EQ(top_row_->old_size.file + top_row_->size.file, new_file);
+}
+
 TEST_F(BloatyTest, SeparateDebug) {
   RunBloaty({"bloaty", "--debug-file=05-binary.bin", "07-binary-stripped.bin",
              "-d", "symbols"});
