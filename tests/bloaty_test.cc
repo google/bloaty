@@ -295,3 +295,56 @@ TEST_F(BloatyTest, SeparateDebug) {
   RunBloaty({"bloaty", "--debug-file=05-binary.bin", "07-binary-stripped.bin",
              "-d", "symbols"});
 }
+
+TEST_F(BloatyTest, SourceFilterSkipsBaseMap) {
+  std::string file = "05-binary.bin";
+  uint64_t size = 0;
+  ASSERT_TRUE(GetFileSize(file, &size));
+
+  // Unfiltered baseline to capture total VM size.
+  RunBloaty({"bloaty", "-d", "symbols", file});
+  int64_t total_vm = top_row_->size.vm;
+  ASSERT_GT(total_vm, 0);
+
+  // Base map labels start with "LOAD", while no symbol name starts with "LOAD"
+  // (unattributed fallbacks are bracketed like "[LOAD #2 [RX]]"). Filtering on
+  // "^LOAD" with -d symbols must not match via the hidden base map.
+  RunBloaty({"bloaty", "-d", "symbols", "--source-filter=^LOAD", file});
+  EXPECT_TRUE(top_row_->sorted_children.empty());
+  EXPECT_EQ(top_row_->size.vm, 0);
+  EXPECT_EQ(top_row_->size.file, 0);
+  EXPECT_EQ(top_row_->filtered_size.vm, total_vm);
+  EXPECT_EQ(top_row_->filtered_size.file, size);
+
+  // When segments are explicitly requested, "^LOAD" matches segment rows.
+  RunBloaty({"bloaty", "-d", "segments", "--source-filter=^LOAD", file});
+  EXPECT_FALSE(top_row_->sorted_children.empty());
+  EXPECT_EQ(top_row_->size.vm, total_vm);
+  EXPECT_GT(top_row_->size.file, 0);
+  for (const auto& child : top_row_->sorted_children) {
+    EXPECT_EQ(child.name.rfind("LOAD", 0), 0u) << child.name;
+  }
+
+  // Hierarchical queries must match at both requested levels and still ignore
+  // the hidden base map.
+  RunBloaty(
+      {"bloaty", "-d", "sections,symbols", "--source-filter=^\\.data$", file});
+  ASSERT_EQ(top_row_->sorted_children.size(), 1u);
+  EXPECT_EQ(top_row_->sorted_children[0].name, ".data");
+  AssertChildren(
+      top_row_->sorted_children[0],
+      {std::make_tuple("bar_x", 4000, 4000), std::make_tuple("bar_y", 4, 4)});
+
+  RunBloaty(
+      {"bloaty", "-d", "sections,symbols", "--source-filter=^bar_x$", file});
+  auto row = FindRow(".data");
+  ASSERT_NE(row, nullptr);
+  ASSERT_EQ(row->sorted_children.size(), 1u);
+  EXPECT_EQ(row->sorted_children[0].name, "bar_x");
+
+  RunBloaty(
+      {"bloaty", "-d", "sections,symbols", "--source-filter=^LOAD", file});
+  EXPECT_TRUE(top_row_->sorted_children.empty());
+  EXPECT_EQ(top_row_->size.vm, 0);
+  EXPECT_EQ(top_row_->filtered_size.vm, total_vm);
+}

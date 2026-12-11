@@ -1,11 +1,17 @@
 # Test that --source-filter prints the omitted-size summary footer across
-# --domain=both, --domain=file, and --domain=vm, and omits it when unfiltered.
+# --domain=both, --domain=file, and --domain=vm, omits it when unfiltered,
+# and matches only user-requested data sources (not the hidden base map).
 #
 # RUN: %yaml2obj %s -o %t.o
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=both | %FileCheck %s --check-prefix=BOTH
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=file | %FileCheck %s --check-prefix=FILE
 # RUN: %bloaty %t.o -d rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=VM
 # RUN: %bloaty %t.o -d rawsymbols --domain=both | %FileCheck %s --check-prefix=UNFILTERED
+# RUN: %bloaty %t.o -d rawsymbols --source-filter=LOAD --domain=vm | %FileCheck %s --check-prefix=NO-BASEMAP
+# RUN: %bloaty %t.o -d segments --source-filter=LOAD --domain=both | %FileCheck %s --check-prefix=SEGMENTS
+# RUN: %bloaty %t.o -d sections,rawsymbols --source-filter='^\.text$' --domain=vm | %FileCheck %s --check-prefix=HIER-SEC
+# RUN: %bloaty %t.o -d sections,rawsymbols --source-filter=^keep$ --domain=vm | %FileCheck %s --check-prefix=HIER-SYM
+# RUN: %bloaty %t.o -d sections,rawsymbols --source-filter=LOAD --domain=vm | %FileCheck %s --check-prefix=NO-BASEMAP
 
 --- !ELF
 FileHeader:
@@ -57,3 +63,24 @@ Symbols:
 # UNFILTERED: drop_me
 # UNFILTERED: keep
 # UNFILTERED-NOT: Filtering enabled
+
+# NO-BASEMAP-NOT: drop_me
+# NO-BASEMAP-NOT: keep
+# NO-BASEMAP: 100.0% 0 TOTAL
+# NO-BASEMAP: Filtering enabled (source_filter); omitted 64 of entries
+
+# SEGMENTS: LOAD #0 [RX]
+# SEGMENTS: 100.0% 64 100.0% 64 TOTAL
+# SEGMENTS: Filtering enabled (source_filter); omitted file = {{[^,]+}}, vm = 0 of entries
+
+# HIER-SEC: .text
+# HIER-SEC: drop_me
+# HIER-SEC: keep
+# HIER-SEC: 100.0% 64 TOTAL
+# HIER-SEC-NOT: Filtering enabled
+
+# HIER-SYM: .text
+# HIER-SYM: keep
+# HIER-SYM-NOT: drop_me
+# HIER-SYM: 100.0% 16 TOTAL
+# HIER-SYM: Filtering enabled (source_filter); omitted 48 of entries
