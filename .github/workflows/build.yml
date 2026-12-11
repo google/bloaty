@@ -209,7 +209,7 @@ jobs:
           -D CMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 
       - name: Build
-        run: cmake --build build --config Debug
+        run: cmake --build build --config Debug --parallel 4
 
       - name: Test
         run: ctest --test-dir build -C Debug --output-on-failure
