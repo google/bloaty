@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstdint>
 #include <string_view>
 
 #include "test.h"
@@ -76,6 +77,18 @@ TEST(UtilTest, ByteSwapSignedAndUnsigned) {
             static_cast<int64_t>(0xf0ffffffffffffffULL));
   EXPECT_EQ(bloaty::ByteSwap<int32_t>(static_cast<int32_t>(0x80000001u)),
             static_cast<int32_t>(0x01000080u));
+}
+
+TEST(UtilTest, CheckedAlignUp) {
+  EXPECT_EQ(bloaty::CheckedAlignUp(0, 4), 0ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(1, 4), 4ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(12, 8), 16ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(20, 8), 24ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(UINT32_MAX, 4), 0x100000000ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(UINT32_MAX, 8), 0x100000000ULL);
+  EXPECT_EQ(bloaty::CheckedAlignUp(UINT64_MAX - 7, 8), UINT64_MAX - 7);
+  EXPECT_THROW(bloaty::CheckedAlignUp(UINT64_MAX - 6, 8), bloaty::Error);
+  EXPECT_THROW(bloaty::CheckedAlignUp(UINT64_MAX, 4), bloaty::Error);
 }
 
 TEST(NameMungerTest, EmptyFastPathAndRegexRewrite) {

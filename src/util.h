@@ -114,6 +114,12 @@ inline size_t AlignUp(size_t offset, size_t granularity) {
   return (offset + granularity - 1) & ~(granularity - 1);
 }
 
+inline uint64_t CheckedAlignUp(uint64_t offset, uint64_t granularity) {
+  // Granularity must be a power of two.
+  BLOATY_ASSERT(granularity > 0 && (granularity & (granularity - 1)) == 0);
+  return CheckedAdd(offset, granularity - 1) & ~(granularity - 1);
+}
+
 // Endianness utilities ////////////////////////////////////////////////////////
 
 enum class Endian { kBig, kLittle };

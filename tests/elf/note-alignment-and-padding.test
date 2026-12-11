@@ -1,0 +1,300 @@
+# Test ElfFile::NoteIter handling of 8-byte aligned note sections, multi-note
+# alignment, trailing padding (< sizeof(Elf_Note)), unpadded final notes at EOF,
+# and rejection of genuinely truncated notes.
+
+# Doc 1: sh_addralign=8 single note with 4B trailing padding (Qt 6 layout).
+# RUN: %yaml2obj %s --docnum=1 -o %t.qt.so
+# RUN: %bloaty %t.qt.so -d sections | %FileCheck --check-prefix=QT %s
+# QT: .note.qt.metadata
+# QT: TOTAL
+
+# Doc 2 + Doc 3: sh_addralign=8 multi-note section (4B pad after Note 1 desc
+# before GNU build-id) matched against a debug file.
+# RUN: %yaml2obj %s --docnum=2 -o %t.multi8.so
+# RUN: %yaml2obj %s --docnum=3 -o %t.debug
+# RUN: %bloaty %t.multi8.so --debug-file=%t.debug -d symbols | %FileCheck --check-prefix=DEBUG %s
+
+# Doc 4 + Doc 3: sh_addralign=8 with n_namesz=8 ((12 + 8) % 8 == 4, 4B pad
+# between name and descriptor) before GNU build-id.
+# RUN: %yaml2obj %s --docnum=4 -o %t.name8.so
+# RUN: %bloaty %t.name8.so --debug-file=%t.debug -d symbols | %FileCheck --check-prefix=DEBUG %s
+
+# Doc 5 + Doc 6: sh_addralign=4 trailing <12B zero padding (-ohos layout) and
+# unpadded final notes (n_descsz % 4 != 0 and n_namesz % 4 != 0 with n_descsz=0)
+# at section EOF.
+# RUN: %yaml2obj %s --docnum=5 -o %t.align4.so
+# RUN: %yaml2obj %s --docnum=6 -o %t.align4.debug
+# RUN: %bloaty %t.align4.so --debug-file=%t.align4.debug -d symbols | %FileCheck --check-prefix=DEBUG %s
+
+# DEBUG: debug_sym
+
+# Doc 7: genuinely truncated descriptor must still fail.
+# RUN: %yaml2obj %s --docnum=7 -o %t.truncated.so
+# RUN: not %bloaty %t.truncated.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+
+# Doc 8: n_namesz == UINT32_MAX must still fail without integer overflow.
+# RUN: %yaml2obj %s --docnum=8 -o %t.overflow.so
+# RUN: not %bloaty %t.overflow.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+
+# Doc 9: note truncated inside name padding when n_descsz > 0 must still fail.
+# RUN: %yaml2obj %s --docnum=9 -o %t.trunc-namepad.so
+# RUN: not %bloaty %t.trunc-namepad.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+
+# OOB: bloaty: region out-of-bounds
+
+# Doc 1: Single 8-byte aligned note with 4B trailing padding.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+ProgramHeaders:
+  - Type:     PT_LOAD
+    Flags:    [ PF_R ]
+    FirstSec: .note.qt.metadata
+    LastSec:  .note.qt.metadata
+    VAddr:    0x1000
+    Align:    0x1000
+Sections:
+  - Name:         .note.qt.metadata
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    Address:      0x1000
+    AddressAlign: 8
+    Notes:
+      - Name: "Qt!"
+        Desc: "11223344"
+        Type: 1
+...
+
+# Doc 2: 8-byte aligned multi-note section; Note 1 has 4B descriptor padding
+# before Note 2 (GNU build-id).
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+ProgramHeaders:
+  - Type:     PT_LOAD
+    Flags:    [ PF_X, PF_R ]
+    FirstSec: .text
+    LastSec:  .text
+    VAddr:    0x1000
+    Align:    0x1000
+Sections:
+  - Name:         .note.multi8
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 8
+    Notes:
+      - Name: "FOO"
+        Desc: "11223344"
+        Type: 1
+      - Name: "GNU"
+        Desc: "DEADBEEFCAFEBABE11223344"
+        Type: 3  # NT_GNU_BUILD_ID
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:      0x1000
+    AddressAlign: 0x10
+    Size:         0x10
+...
+
+# Doc 3: Matching debug file for Docs 2 and 4.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+Sections:
+  - Name:         .note.gnu.build-id
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    Notes:
+      - Name: "GNU"
+        Desc: "DEADBEEFCAFEBABE11223344"
+        Type: 3  # NT_GNU_BUILD_ID
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:      0x1000
+    AddressAlign: 0x10
+    Size:         0x10
+Symbols:
+  - Name:    debug_sym
+    Type:    STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Value:   0x1000
+    Size:    0x10
+...
+
+# Doc 4: 8-byte aligned notes with n_namesz=8 ((12 + 8) % 8 == 4 -> 4B pad
+# between name and descriptor) before GNU build-id.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+ProgramHeaders:
+  - Type:     PT_LOAD
+    Flags:    [ PF_X, PF_R ]
+    FirstSec: .text
+    LastSec:  .text
+    VAddr:    0x1000
+    Align:    0x1000
+Sections:
+  - Name:         .note.name8
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 8
+    Notes:
+      - Name: "ABCDEFG"
+        Desc: "AABBCCDDEEFF0011"
+        Type: 1
+      - Name: "1234567"
+        Desc: ""
+        Type: 2
+      - Name: "GNU"
+        Desc: "DEADBEEFCAFEBABE11223344"
+        Type: 3  # NT_GNU_BUILD_ID
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:      0x1000
+    AddressAlign: 0x10
+    Size:         0x10
+...
+
+# Doc 5: 4-byte aligned note sections with trailing <12B zero padding and
+# unpadded final notes at section EOF.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+ProgramHeaders:
+  - Type:     PT_LOAD
+    Flags:    [ PF_X, PF_R ]
+    FirstSec: .text
+    LastSec:  .text
+    VAddr:    0x1000
+    Align:    0x1000
+Sections:
+  - Name:         .note.ohos4
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    # n_namesz=4 ("FOO\0"), n_descsz=4 (11223344), type=1 + 4B trailing zeros
+    Content:      "040000000400000001000000464f4f001122334400000000"
+  - Name:         .note.ohos8
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    # n_namesz=4 ("BAR\0"), n_descsz=4 (55667788), type=1 + 8B trailing zeros
+    Content:      "04000000040000000100000042415200556677880000000000000000"
+  - Name:         .note.unpadded.nodesc
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    # n_namesz=3 ("BAZ"), n_descsz=0, type=1, ending at EOF without 1B pad
+    Content:      "03000000000000000100000042415a"
+  - Name:         .note.gnu.build-id
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    # n_namesz=4 ("GNU\0"), n_descsz=5 (0102030405), type=3, unpadded at EOF
+    Content:      "040000000500000003000000474e55000102030405"
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:      0x1000
+    AddressAlign: 0x10
+    Size:         0x10
+...
+
+# Doc 6: Matching debug file for Doc 5 (5-byte build ID, standard 4B padding).
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+Sections:
+  - Name:         .note.gnu.build-id
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 4
+    Notes:
+      - Name: "GNU"
+        Desc: "0102030405"
+        Type: 3  # NT_GNU_BUILD_ID
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:      0x1000
+    AddressAlign: 0x10
+    Size:         0x10
+Symbols:
+  - Name:    debug_sym
+    Type:    STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Value:   0x1000
+    Size:    0x10
+...
+
+# Doc 7: Truncated descriptor (n_descsz=8, only 4B present).
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+Sections:
+  - Name:         .note.truncated
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 8
+    # n_namesz=4 ("FOO\0"), n_descsz=8, type=1, only 4B desc
+    Content:      "040000000800000001000000464f4f0011223344"
+...
+
+# Doc 8: Overflowing n_namesz=UINT32_MAX.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+Sections:
+  - Name:         .note.overflow
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 8
+    # n_namesz=0xffffffff, n_descsz=0, type=1
+    Content:      "ffffffff0000000001000000"
+...
+
+# Doc 9: Truncated inside 8-byte name padding when n_descsz > 0.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_DYN
+  Machine: EM_X86_64
+Sections:
+  - Name:         .note.trunc.namepad
+    Type:         SHT_NOTE
+    Flags:        [ SHF_ALLOC ]
+    AddressAlign: 8
+    # n_namesz=8 ("ABCDEFG\0"), n_descsz=4, type=1, only 2B of 4B name pad
+    Content:      "08000000040000000100000041424344454647000000"
+...
