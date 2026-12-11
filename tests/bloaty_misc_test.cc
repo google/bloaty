@@ -13,7 +13,10 @@
 // limitations under the License.
 
 #include <cstdint>
+#include <cstdio>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "test.h"
 #include "util.h"
@@ -218,4 +221,72 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
         bloaty::ItaniumDemangle(symbol, bloaty::DataSource::kFullSymbols)
             .empty());
   }
+}
+
+TEST(ParseOptionsTest, VersionDoesNotExit) {
+  std::vector<std::string> args = {"bloaty", "--version"};
+  StrArr str_arr(args);
+  int argc = static_cast<int>(args.size());
+  char** argv = str_arr.get();
+  bloaty::Options options;
+  bloaty::OutputOptions output_options;
+  std::string error = "stale error";
+
+  testing::internal::CaptureStdout();
+  bool ok = bloaty::ParseOptions(false, &argc, &argv, &options, &output_options,
+                                 &error);
+  fflush(stdout);
+  std::string out = testing::internal::GetCapturedStdout();
+
+  EXPECT_FALSE(ok);
+  EXPECT_TRUE(error.empty());
+  EXPECT_EQ(out, "Bloaty McBloatface 1.1\n");
+}
+
+TEST(ParseOptionsTest, DomainDoesNotLeakAcrossCalls) {
+  const std::string file = "03-small-binary-that-crashed-inlines.bin";
+  bloaty::MmapInputFileFactory factory;
+
+  auto run_raw_map = [&](const std::vector<std::string>& args,
+                         bloaty::ShowDomain expected_show,
+                         std::string* captured_out) {
+    StrArr str_arr(args);
+    int argc = static_cast<int>(args.size());
+    char** argv = str_arr.get();
+    bloaty::Options options;
+    bloaty::OutputOptions output_options;
+    std::string error;
+
+    ASSERT_TRUE(bloaty::ParseOptions(false, &argc, &argv, &options,
+                                     &output_options, &error))
+        << error;
+    EXPECT_EQ(output_options.show, expected_show);
+
+    bloaty::RollupOutput output;
+    testing::internal::CaptureStdout();
+    bool ok =
+        bloaty::BloatyMain(options, factory, output_options, &output, &error);
+    fflush(stdout);
+    *captured_out = testing::internal::GetCapturedStdout();
+    ASSERT_TRUE(ok) << error;
+  };
+
+  std::string vm_out;
+  run_raw_map({"bloaty", "--domain=vm", "--raw-map", file},
+              bloaty::ShowDomain::kShowVM, &vm_out);
+  EXPECT_EQ(vm_out.find("FILE MAP:\n"), std::string::npos);
+  EXPECT_NE(vm_out.find("VM MAP:\n"), std::string::npos);
+
+  // Subsequent call without --domain must default back to showing both maps.
+  std::string both_out;
+  run_raw_map({"bloaty", "--raw-map", file}, bloaty::ShowDomain::kShowBoth,
+              &both_out);
+  EXPECT_NE(both_out.find("FILE MAP:\n"), std::string::npos);
+  EXPECT_NE(both_out.find("VM MAP:\n"), std::string::npos);
+
+  std::string file_out;
+  run_raw_map({"bloaty", "--domain=file", "--raw-map", file},
+              bloaty::ShowDomain::kShowFile, &file_out);
+  EXPECT_NE(file_out.find("FILE MAP:\n"), std::string::npos);
+  EXPECT_EQ(file_out.find("VM MAP:\n"), std::string::npos);
 }
