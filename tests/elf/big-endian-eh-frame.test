@@ -1,0 +1,147 @@
+# Test big-endian .eh_frame and .eh_frame_hdr parsing on 32-bit (MIPS32) and
+# 64-bit (PPC64) ELF binaries.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.mips32
+# RUN: %bloaty %t.mips32 -d symbols --raw-map --domain=file | %FileCheck %s --check-prefix=MIPS32
+# RUN: %yaml2obj %s --docnum=2 -o %t.ppc64
+# RUN: %bloaty %t.ppc64 -d symbols --raw-map --domain=file | %FileCheck %s --check-prefix=PPC64
+
+# Doc 1: MIPS32 big-endian ELF with .eh_frame_hdr (pcrel|sdata4, udata4,
+# datarel|sdata4) and .eh_frame (indirect|pcrel|sdata4 personality pointer,
+# pcrel|sdata4 FDE, and absptr FDE).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_MIPS
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .eh_frame
+    VAddr:           0x401000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x401000
+    Size:            0x80
+  - Name:            .rodata
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x401080
+    AddressAlign:    4
+    Content:         '00401040'
+  - Name:            .eh_frame_hdr
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x401084
+    AddressAlign:    4
+    Content:         '011b033b0000001800000002ffffff7c00000038ffffffbc00000064'
+  - Name:            .eh_frame
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x4010a0
+    AddressAlign:    4
+    Content:         '0000001800000000017a505200017c1f069bffffffce1b00000000000000001000000020ffffff3c00000040000000000000001400000000017a5200017c1f010000000000000000000000100000001c00401040000000400000000000000000'
+Symbols:
+  - Name:            mips_fn1
+    Type:            STT_FUNC
+    Binding:         STB_GLOBAL
+    Section:         .text
+    Value:           0x401000
+    Size:            0x40
+  - Name:            mips_fn2
+    Type:            STT_FUNC
+    Binding:         STB_GLOBAL
+    Section:         .text
+    Value:           0x401040
+    Size:            0x40
+...
+
+# Doc 2: PPC64 big-endian ELF with .eh_frame_hdr (pcrel|sdata2, udata2,
+# datarel|sdata2) and .eh_frame (indirect|absptr 8B personality pointer,
+# udata8 FDE, pcrel|sdata8 FDE, and pcrel|sdata2 FDE).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_PPC64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .eh_frame
+    VAddr:           0x10000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x10000
+    Size:            0xc0
+  - Name:            .rodata
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x100c0
+    AddressAlign:    8
+    Content:         '0000000000010080'
+  - Name:            .eh_frame_hdr
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x100c8
+    AddressAlign:    4
+    Content:         '011a023a00140003ff380034ff78006cffb8009c'
+  - Name:            .eh_frame
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x100e0
+    AddressAlign:    8
+    Content:         '0000001800000000017a5052000178410a8000000000000100c00400000000180000002000000000000100000000000000000040000000000000001800000000017a5200017841011c00000000000000000000000000001800000020ffffffffffffff040000000000000040000000000000001000000000017a5200017841011a0000000000000c00000018ff1400400000000000000000'
+Symbols:
+  - Name:            ppc_fn1
+    Type:            STT_FUNC
+    Binding:         STB_GLOBAL
+    Section:         .text
+    Value:           0x10000
+    Size:            0x40
+  - Name:            ppc_fn2
+    Type:            STT_FUNC
+    Binding:         STB_GLOBAL
+    Section:         .text
+    Value:           0x10040
+    Size:            0x40
+  - Name:            ppc_fn3
+    Type:            STT_FUNC
+    Binding:         STB_GLOBAL
+    Section:         .text
+    Value:           0x10080
+    Size:            0x40
+...
+
+# MIPS32:      FILE MAP:
+# MIPS32:      {{[0-9a-f]+-[0-9a-f]+}}               64             mips_fn1
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}               80             mips_fn2
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                8             mips_fn1
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                8             mips_fn2
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}               28             [section .eh_frame]
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}               20             mips_fn1
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}               24             [section .eh_frame]
+# MIPS32-NEXT: {{[0-9a-f]+-[0-9a-f]+}}               24             mips_fn2
+
+# PPC64:      FILE MAP:
+# PPC64:      {{[0-9a-f]+-[0-9a-f]+}}                64             ppc_fn1
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                64             ppc_fn2
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                80             ppc_fn3
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                 4             ppc_fn1
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                 4             ppc_fn2
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                 8             ppc_fn3
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                28             [section .eh_frame]
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                28             ppc_fn1
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                28             [section .eh_frame]
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                28             ppc_fn2
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                20             [section .eh_frame]
+# PPC64-NEXT: {{[0-9a-f]+-[0-9a-f]+}}                20             ppc_fn3

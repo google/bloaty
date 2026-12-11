@@ -1,0 +1,369 @@
+# Test big-endian DWARF 4/5 and DWARF64 parsing across MIPS32, MIPS64, and
+# PPC64 ELF binaries: .debug_info, .debug_abbrev, .debug_aranges, .debug_ranges,
+# .debug_rnglists, .debug_addr, .debug_str_offsets, .debug_line_str, .debug_loc,
+# .debug_pubnames, .debug_line, DW_FORM_{strx,addrx}3, DW_FORM_line_strp,
+# DW_FORM_block2, DW_OP_addr/DW_OP_addrx, split-DWARF .dwo, and malformed
+# big-endian DWARF headers.
+#
+# RUN: %yaml2obj %s --docnum=1 -o %t.mips32
+# RUN: %bloaty %t.mips32 -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS32_VM
+# RUN: %bloaty %t.mips32 -d sections,compileunits --csv | %FileCheck %s --check-prefix=MIPS32_SECS
+# RUN: %bloaty %t.mips32 -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS32_INLINES
+# RUN: %yaml2obj %s --docnum=2 -o %t.mips64
+# RUN: %bloaty %t.mips64 -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS64_CU
+# RUN: %bloaty %t.mips64 -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS64_INLINES
+# RUN: mkdir -p %/t.split
+# RUN: cat %s | sed "s|__PWD__|%/t.split|" | %yaml2obj --docnum=3 -o %t.skel
+# RUN: %yaml2obj %s --docnum=4 -o %/t.split/be_unit.dwo
+# RUN: %bloaty %t.skel -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=SPLIT_CU
+# RUN: %yaml2obj %s --docnum=5 -o %t.badver
+# RUN: not %bloaty %t.badver -d compileunits 2>&1 | %FileCheck %s --check-prefix=BAD_VER
+
+# Doc 1: MIPS32 big-endian DWARF 4 covering .debug_aranges, .debug_info
+# (DW_FORM_strp, DW_FORM_addr, DW_FORM_data2, DW_FORM_sec_offset,
+# DW_FORM_block2 + DW_OP_addr), .debug_ranges (base address selection),
+# .debug_loc (uint16 length), .debug_pubnames, and DWARF 4 .debug_line
+# (DW_LNS_fixed_advance_pc).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_MIPS
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x401000
+    Align:           0x1000
+  - Type:            PT_LOAD
+    Flags:           [ PF_W, PF_R ]
+    FirstSec:        .data
+    LastSec:         .data
+    VAddr:           0x402000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x401000
+    Size:            0x80
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x402000
+    Size:            0x20
+  - Name:            .debug_info
+    Type:            SHT_PROGBITS
+    Content:         '0000000c0004000000000401000000000000002400040000000004020000000d0040102000200000000003000503004020000400000000000000001000040000000004050000001900000000'
+  - Name:            .debug_ranges
+    Type:            SHT_PROGBITS
+    Content:         'ffffffff0040104000000000000000200000000000000000'
+  - Name:            .debug_loc
+    Type:            SHT_PROGBITS
+    Content:         '00000000000000200004505152530000000000000000'
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    Content:         '0000004100040000002b040101fb0e0d0001010101000000010000016d697073646972000063755f7063706169722e63000100000000050200401020031001090020000101'
+  - Name:            .debug_pubnames
+    Type:            SHT_PROGBITS
+    Content:         '00000018000200000010000000280000000b675f7661720000000000'
+Symbols:
+  - { Name: g_var, Type: STT_OBJECT, Binding: STB_GLOBAL, Section: .data, Value: 0x402000, Size: 0x20 }
+DWARF:
+  debug_str:
+    - cu_aranges.c   # 0x00
+    - cu_pcpair.c    # 0x0d
+    - cu_ranges.c    # 0x19
+  debug_aranges:
+    - Version:         2
+      CuOffset:        0x0
+      AddressSize:     4
+      Descriptors:
+        - Address:         0x401000
+          Length:          0x20
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strp }
+        - Code:            0x2
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_low_pc, Form: DW_FORM_addr }
+            - { Attribute: DW_AT_high_pc, Form: DW_FORM_data2 }
+            - { Attribute: DW_AT_stmt_list, Form: DW_FORM_sec_offset }
+        - Code:            0x3
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_location, Form: DW_FORM_block2 }
+        - Code:            0x4
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_location, Form: DW_FORM_sec_offset }
+        - Code:            0x5
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_ranges, Form: DW_FORM_sec_offset }
+...
+
+# Doc 2: MIPS64 big-endian DWARF 5 + DWARF64 covering DW_FORM_{strx,addrx}3,
+# non-zero DW_FORM_line_strp, .debug_str_offsets, .debug_addr, .debug_rnglists,
+# DW_OP_addrx, DWARF 5 .debug_line (strx{2,3,4}/line_strp, data{2,4} dir_index,
+# fixed_advance_pc), and 8-byte DWARF64 initial length / offsets.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_MIPS
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x20000
+    Align:           0x1000
+  - Type:            PT_LOAD
+    Flags:           [ PF_W, PF_R ]
+    FirstSec:        .data
+    LastSec:         .data
+    VAddr:           0x21000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x20000
+    Size:            0x60
+  - Name:            .data
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x21000
+    Size:            0x20
+  - Name:            .debug_line_str
+    Type:            SHT_PROGBITS
+    Content:         '7061640064355f6c696e657374722e6300'
+  - Name:            .debug_info
+    Type:            SHT_PROGBITS
+    Content:         '00000024000501080000000001000002000000080000000800000100000020000000000202a103000000001e0005010800000000030000000400000008000000080000000c0000000045ffffffff0000000000000024000400000000000000000804000000000000001b00000000000200400000000000000020'
+  - Name:            .debug_line
+    Type:            SHT_PROGBITS
+    Content:         '000000410005080000000025010101fb0e0d00010101010000000100000101012602000000010201270205010000020001000902000000000002000003090109002000010100000048000508000000002c010101fb0e0d00010101010000000100000101012802000000000000000102011f02060100000004000000010009020000000000020020031301090020000101'
+Symbols:
+  - { Name: d5_global, Type: STT_OBJECT, Binding: STB_GLOBAL, Section: .data, Value: 0x21000, Size: 0x20 }
+DWARF:
+  debug_str:
+    - d5_dir0        # 0x00
+    - d5_dir1        # 0x08
+    - d5_strx3.c     # 0x10
+    - d64_cu.c       # 0x1b
+  debug_str_offsets:
+    - Offsets:         [ 0x00, 0x08, 0x10 ]
+  debug_addr:
+    - Version:         5
+      AddressSize:     8
+      Entries:
+        - Address:         0x10000
+        - Address:         0x20000
+        - Address:         0x20020
+        - Address:         0x21000
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Offsets:         [ 0x4 ]
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_startx_length
+              Values:          [ 0x2, 0x20 ]
+            - Operator:        DW_RLE_end_of_list
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strx3 }
+            - { Attribute: DW_AT_str_offsets_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_addr_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_low_pc, Form: DW_FORM_addrx3 }
+            - { Attribute: DW_AT_high_pc, Form: DW_FORM_data4 }
+            - { Attribute: DW_AT_stmt_list, Form: DW_FORM_sec_offset }
+        - Code:            0x2
+          Tag:             DW_TAG_variable
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_location, Form: DW_FORM_exprloc }
+        - Code:            0x3
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_line_strp }
+            - { Attribute: DW_AT_str_offsets_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_addr_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_rnglists_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_ranges, Form: DW_FORM_rnglistx }
+            - { Attribute: DW_AT_stmt_list, Form: DW_FORM_sec_offset }
+        - Code:            0x4
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_low_pc, Form: DW_FORM_addr }
+            - { Attribute: DW_AT_high_pc, Form: DW_FORM_data8 }
+...
+
+# Doc 3: Big-endian PPC64 DWARF 5 skeleton CU referencing be_unit.dwo.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_PPC64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x40000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x40000
+    Size:            0x20
+DWARF:
+  debug_str:
+    - be_unit.dwo
+    - __PWD__
+  debug_addr:
+    - Version:         5
+      AddressSize:     8
+      Entries:
+        - Address:         0x40000
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_skeleton_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_comp_dir, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_GNU_dwo_name, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_addr_base, Form: DW_FORM_sec_offset }
+            - { Attribute: DW_AT_low_pc, Form: DW_FORM_addr }
+  debug_info:
+    - Version:         5
+      UnitType:        0x04  # DW_UT_skeleton
+      DwoID:           0x1122334455667788
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0xc
+            - Value:           0x0
+            - Value:           0x8
+            - Value:           0x40000
+...
+
+# Doc 4: Big-endian PPC64 DWARF 5 split CU (be_unit.dwo).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2MSB
+  Type:            ET_REL
+  Machine:         EM_PPC64
+DWARF:
+  debug_str:
+    - be_split.c
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - { Attribute: DW_AT_name, Form: DW_FORM_strp }
+            - { Attribute: DW_AT_ranges, Form: DW_FORM_sec_offset }
+  debug_rnglists:
+    - Version:         5
+      AddressSize:     8
+      Lists:
+        - Entries:
+            - Operator:        DW_RLE_startx_length
+              Values:          [ 0x0, 0x20 ]
+            - Operator:        DW_RLE_end_of_list
+  debug_info:
+    - Version:         5
+      UnitType:        0x05  # DW_UT_split_compile
+      DwoID:           0x1122334455667788
+      AbbrevTableID:   0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x10
+...
+
+# Doc 5: Malformed big-endian DWARF header with version 0x0104 (260).
+# Verifies CompilationUnitSizes::dwarf_version() does not truncate uint16_t.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2MSB
+  Type:            ET_EXEC
+  Machine:         EM_MIPS
+Sections:
+  - Name:            .debug_info
+    Type:            SHT_PROGBITS
+    Content:         '0000000701040000000004'
+...
+
+# MIPS32_VM:      VM MAP:
+# MIPS32_VM:      401000-401020                32             cu_aranges.c
+# MIPS32_VM-NEXT: 401020-401040                32             cu_pcpair.c
+# MIPS32_VM-NEXT: 401040-401060                32             cu_ranges.c
+# MIPS32_VM-NEXT: 401060-401080                32             [section .text]
+# MIPS32_VM:      402000-402020                32             cu_pcpair.c
+
+# MIPS32_SECS-DAG: .debug_info,cu_pcpair.c,0,40
+# MIPS32_SECS-DAG: .debug_info,cu_ranges.c,0,20
+# MIPS32_SECS-DAG: .debug_info,cu_aranges.c,0,16
+# MIPS32_SECS-DAG: .debug_line,cu_pcpair.c,0,69
+# MIPS32_SECS-DAG: .debug_aranges,cu_aranges.c,0,16
+# MIPS32_SECS-DAG: .debug_pubnames,cu_pcpair.c,0,29
+# MIPS32_SECS-DAG: .debug_ranges,cu_ranges.c,0,24
+# MIPS32_SECS-DAG: .debug_loc,cu_pcpair.c,0,22
+# MIPS32_SECS-DAG: .data,cu_pcpair.c,32,32
+
+# MIPS32_INLINES: VM MAP:
+# MIPS32_INLINES: 401020-401040                32             mipsdir/cu_pcpair.c:17
+
+# MIPS64_CU:      VM MAP:
+# MIPS64_CU:      20000-20020                32             d5_strx3.c
+# MIPS64_CU-NEXT: 20020-20040                32             d5_linestr.c
+# MIPS64_CU-NEXT: 20040-20060                32             d64_cu.c
+# MIPS64_CU:      21000-21020                32             d5_strx3.c
+
+# MIPS64_INLINES:      VM MAP:
+# MIPS64_INLINES:      20000-20020                32             d5_dir1/d5_strx3.c:10
+# MIPS64_INLINES-NEXT: 20020-20040                32             d5_dir1/d5_linestr.c:20
+
+# SPLIT_CU: VM MAP:
+# SPLIT_CU: 40000-40020                32             be_split.c
+
+# BAD_VER: bloaty: Data is in DWARF 260 format which we don't understand

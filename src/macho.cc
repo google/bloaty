@@ -636,6 +636,7 @@ static void ReadDebugSectionsFromMachO(const InputFile& file,
                                        dwarf::File* dwarf, RangeSink* sink) {
   dwarf->file = &file;
   dwarf->open = &ReadDebugSectionsFromMachO;
+  dwarf->endian = GetMachineEndian();
   ForEachLoadCommand(
       file.data(), nullptr, [dwarf, sink](const LoadCommand& cmd) {
         switch (cmd.cmd) {

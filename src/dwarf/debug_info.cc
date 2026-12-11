@@ -77,11 +77,11 @@ void AbbrevTable::ReadAbbrevs(string_view data) {
 
 std::string_view CompilationUnitSizes::ReadInitialLength(
     std::string_view* remaining) {
-  uint64_t len = ReadFixed<uint32_t>(remaining);
+  uint64_t len = ReadEndian<uint32_t>(remaining, endian_);
 
   if (len == 0xffffffff) {
     dwarf64_ = true;
-    len = ReadFixed<uint64_t>(remaining);
+    len = ReadEndian<uint64_t>(remaining, endian_);
   } else {
     dwarf64_ = false;
   }
@@ -114,6 +114,7 @@ bool CUIter::NextCU(InfoReader& reader, CU* cu) {
 
   // Read initial length and calculate entire_unit/data.
   string_view entire_unit = next_unit_;
+  cu->unit_sizes_.SetEndian(reader.dwarf().endian);
   string_view data = cu->unit_sizes_.ReadInitialLength(&next_unit_);
   size_t initial_length_len = data.data() - entire_unit.data();
   entire_unit = entire_unit.substr(0, data.size() + initial_length_len);
@@ -148,11 +149,12 @@ void CU::ReadHeader(string_view entire_unit, string_view data,
     switch (unit_type_) {
       case DW_UT_skeleton:
       case DW_UT_split_compile:
-        dwo_id_ = ReadFixed<uint64_t>(&data);
+        dwo_id_ = ReadEndian<uint64_t>(&data, unit_sizes_.endian());
         break;
       case DW_UT_split_type:
       case DW_UT_type:
-        unit_type_signature_ = ReadFixed<uint64_t>(&data);
+        unit_type_signature_ =
+            ReadEndian<uint64_t>(&data, unit_sizes_.endian());
         unit_type_offset_ = unit_sizes_.ReadDWARFOffset(&data);
         break;
       case DW_UT_compile:
@@ -169,7 +171,7 @@ void CU::ReadHeader(string_view entire_unit, string_view data,
     unit_sizes_.SetAddressSize(ReadFixed<uint8_t>(&data));
 
     if (section == InfoReader::Section::kDebugTypes) {
-      unit_type_signature_ = ReadFixed<uint64_t>(&data);
+      unit_type_signature_ = ReadEndian<uint64_t>(&data, unit_sizes_.endian());
       unit_type_offset_ = unit_sizes_.ReadDWARFOffset(&data);
     }
   }

@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include "absl/types/optional.h"
+#include "util.h"
 
 namespace bloaty {
 namespace dwarf {
@@ -102,7 +103,7 @@ class AttrValue {
   Type type_;
 
   template <class D>
-  static std::string_view ReadBlock(std::string_view* data);
+  static std::string_view ReadBlock(std::string_view* data, Endian endian);
   static std::string_view ReadVariableBlock(std::string_view* data);
   template <class D>
   static std::string_view ReadIndirectString(const CU& cu,

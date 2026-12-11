@@ -87,6 +87,7 @@ struct File {
   std::string_view debug_types;
   const InputFile* file;
   OpenDwarf* open;
+  Endian endian;
 
   std::string_view* GetFieldByName(std::string_view name);
   void SetFieldByName(std::string_view name, std::string_view contents) {
@@ -106,7 +107,11 @@ class CompilationUnitSizes {
   uint8_t address_size() const { return addr8_ ? 8 : 4; }
 
   // DWARF version of this unit.
-  uint8_t dwarf_version() const { return dwarf_version_; }
+  uint16_t dwarf_version() const { return dwarf_version_; }
+
+  // Byte order of this unit.
+  Endian endian() const { return endian_; }
+  void SetEndian(Endian endian) { endian_ = endian; }
 
   void SetAddressSize(uint8_t address_size) {
     if (address_size != 4 && address_size != 8) {
@@ -118,12 +123,14 @@ class CompilationUnitSizes {
   // Reads a DWARF offset based on whether we are reading dwarf32 or dwarf64
   // format.
   uint64_t ReadDWARFOffset(std::string_view* data) const {
-    return dwarf64_ ? ReadFixed<uint64_t>(data) : ReadFixed<uint32_t>(data);
+    return dwarf64_ ? ReadEndian<uint64_t>(data, endian_)
+                    : ReadEndian<uint32_t>(data, endian_);
   }
 
   // Reads an address according to the expected address_size.
   uint64_t ReadAddress(std::string_view* data) const {
-    return addr8_ ? ReadFixed<uint64_t>(data) : ReadFixed<uint32_t>(data);
+    return addr8_ ? ReadEndian<uint64_t>(data, endian_)
+                  : ReadEndian<uint32_t>(data, endian_);
   }
 
   uint64_t MaxAddress() const {
@@ -139,13 +146,14 @@ class CompilationUnitSizes {
   std::string_view ReadInitialLength(std::string_view* remaining);
 
   void ReadDWARFVersion(std::string_view* data) {
-    dwarf_version_ = ReadFixed<uint16_t>(data);
+    dwarf_version_ = ReadEndian<uint16_t>(data, endian_);
   }
 
  private:
   uint16_t dwarf_version_;
   bool dwarf64_;
   bool addr8_;
+  Endian endian_;
 };
 
 // AbbrevTable /////////////////////////////////////////////////////////////////
@@ -352,10 +360,11 @@ inline std::optional<uint64_t> TryReadIndirectAddress(const CU& cu,
   }
   size_t offset = static_cast<size_t>(base + val * addr_size);
   addrs.remove_prefix(offset);
+  Endian endian = cu.skeleton().dwarf().endian;
   if (addr_size == 4) {
-    return ReadFixed<uint32_t>(&addrs);
+    return ReadEndian<uint32_t>(&addrs, endian);
   }
-  return ReadFixed<uint64_t>(&addrs);
+  return ReadEndian<uint64_t>(&addrs, endian);
 }
 
 inline uint64_t ReadIndirectAddress(const CU& cu, uint64_t val) {

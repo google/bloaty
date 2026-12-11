@@ -34,15 +34,16 @@ std::optional<uint64_t> AttrValue::ToUint(const CU& cu) const {
   }
   if (IsUint()) return GetUint(cu);
   string_view str = GetString(cu);
+  Endian endian = cu.unit_sizes().endian();
   switch (str.size()) {
     case 1:
       return ReadFixed<uint8_t>(&str);
     case 2:
-      return ReadFixed<uint16_t>(&str);
+      return ReadEndian<uint16_t>(&str, endian);
     case 4:
-      return ReadFixed<uint32_t>(&str);
+      return ReadEndian<uint32_t>(&str, endian);
     case 8:
-      return ReadFixed<uint64_t>(&str);
+      return ReadEndian<uint64_t>(&str, endian);
   }
   return std::nullopt;
 }
@@ -81,8 +82,8 @@ string_view AttrValue::GetString(const CU& cu) const {
 }
 
 template <class D>
-string_view AttrValue::ReadBlock(string_view* data) {
-  D len = ReadFixed<D>(data);
+string_view AttrValue::ReadBlock(string_view* data, Endian endian) {
+  D len = ReadEndian<D>(data, endian);
   return ReadBytes(len, data);
 }
 
@@ -108,12 +109,14 @@ string_view AttrValue::ResolveIndirectLineString(const CU& cu, uint64_t ofs) {
 
 template <class D>
 string_view AttrValue::ReadIndirectString(const CU& cu, string_view* data) {
-  return ResolveIndirectString(cu, ReadFixed<D>(data));
+  return ResolveIndirectString(cu,
+                               ReadEndian<D>(data, cu.unit_sizes().endian()));
 }
 
 template <class D>
 string_view AttrValue::ReadIndirectLineString(const CU& cu, string_view* data) {
-  return ResolveIndirectLineString(cu, ReadFixed<D>(data));
+  return ResolveIndirectLineString(
+      cu, ReadEndian<D>(data, cu.unit_sizes().endian()));
 }
 
 string_view AttrValue::ResolveDoubleIndirectString(const CU& cu) const {
@@ -128,6 +131,7 @@ uint64_t AttrValue::ResolveIndirectAddress(const CU& cu) const {
 }
 
 AttrValue AttrValue::ParseAttr(const CU& cu, uint16_t form, string_view* data) {
+  Endian endian = cu.unit_sizes().endian();
   switch (form) {
     case DW_FORM_indirect: {
       uint16_t indirect_form = ReadLEB128<uint16_t>(data);
@@ -139,33 +143,37 @@ AttrValue AttrValue::ParseAttr(const CU& cu, uint16_t form, string_view* data) {
     case DW_FORM_ref1:
       return AttrValue(form, ReadFixed<uint8_t>(data));
     case DW_FORM_ref2:
-      return AttrValue(form, ReadFixed<uint16_t>(data));
+      return AttrValue(form, ReadEndian<uint16_t>(data, endian));
     case DW_FORM_ref4:
-      return AttrValue(form, ReadFixed<uint32_t>(data));
+      return AttrValue(form, ReadEndian<uint32_t>(data, endian));
     case DW_FORM_ref_sig8:
     case DW_FORM_ref8:
-      return AttrValue(form, ReadFixed<uint64_t>(data));
+      return AttrValue(form, ReadEndian<uint64_t>(data, endian));
     case DW_FORM_ref_udata:
       return AttrValue(form, ReadLEB128<uint64_t>(data));
     case DW_FORM_strx1:
       return AttrValue::UnresolvedString(form, ReadFixed<uint8_t>(data));
     case DW_FORM_strx2:
-      return AttrValue::UnresolvedString(form, ReadFixed<uint16_t>(data));
+      return AttrValue::UnresolvedString(form,
+                                         ReadEndian<uint16_t>(data, endian));
     case DW_FORM_strx3:
-      return AttrValue::UnresolvedString(form, ReadFixed<uint32_t, 3>(data));
+      return AttrValue::UnresolvedString(form, ReadUint24(data, endian));
     case DW_FORM_strx4:
-      return AttrValue::UnresolvedString(form, ReadFixed<uint32_t>(data));
+      return AttrValue::UnresolvedString(form,
+                                         ReadEndian<uint32_t>(data, endian));
     case DW_FORM_strx:
     case DW_FORM_GNU_str_index:
       return AttrValue::UnresolvedString(form, ReadLEB128<uint64_t>(data));
     case DW_FORM_addrx1:
       return AttrValue::UnresolvedUint(form, ReadFixed<uint8_t>(data));
     case DW_FORM_addrx2:
-      return AttrValue::UnresolvedUint(form, ReadFixed<uint16_t>(data));
+      return AttrValue::UnresolvedUint(form,
+                                       ReadEndian<uint16_t>(data, endian));
     case DW_FORM_addrx3:
-      return AttrValue::UnresolvedUint(form, ReadFixed<uint32_t, 3>(data));
+      return AttrValue::UnresolvedUint(form, ReadUint24(data, endian));
     case DW_FORM_addrx4:
-      return AttrValue::UnresolvedUint(form, ReadFixed<uint32_t>(data));
+      return AttrValue::UnresolvedUint(form,
+                                       ReadEndian<uint32_t>(data, endian));
     case DW_FORM_addrx:
     case DW_FORM_GNU_addr_index:
       return AttrValue::UnresolvedUint(form, ReadLEB128<uint64_t>(data));
@@ -173,9 +181,9 @@ AttrValue AttrValue::ParseAttr(const CU& cu, uint16_t form, string_view* data) {
     address_size:
       switch (cu.unit_sizes().address_size()) {
         case 4:
-          return AttrValue(form, ReadFixed<uint32_t>(data));
+          return AttrValue(form, ReadEndian<uint32_t>(data, endian));
         case 8:
-          return AttrValue(form, ReadFixed<uint64_t>(data));
+          return AttrValue(form, ReadEndian<uint64_t>(data, endian));
         default:
           BLOATY_UNREACHABLE();
       }
@@ -186,18 +194,18 @@ AttrValue AttrValue::ParseAttr(const CU& cu, uint16_t form, string_view* data) {
       ABSL_FALLTHROUGH_INTENDED;
     case DW_FORM_sec_offset:
       if (cu.unit_sizes().dwarf64()) {
-        return AttrValue(form, ReadFixed<uint64_t>(data));
+        return AttrValue(form, ReadEndian<uint64_t>(data, endian));
       } else {
-        return AttrValue(form, ReadFixed<uint32_t>(data));
+        return AttrValue(form, ReadEndian<uint32_t>(data, endian));
       }
     case DW_FORM_udata:
       return AttrValue(form, ReadLEB128<uint64_t>(data));
     case DW_FORM_block1:
-      return AttrValue(form, ReadBlock<uint8_t>(data));
+      return AttrValue(form, ReadBlock<uint8_t>(data, endian));
     case DW_FORM_block2:
-      return AttrValue(form, ReadBlock<uint16_t>(data));
+      return AttrValue(form, ReadBlock<uint16_t>(data, endian));
     case DW_FORM_block4:
-      return AttrValue(form, ReadBlock<uint32_t>(data));
+      return AttrValue(form, ReadBlock<uint32_t>(data, endian));
     case DW_FORM_block:
     case DW_FORM_exprloc:
       return AttrValue(form, ReadVariableBlock(data));

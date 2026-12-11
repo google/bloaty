@@ -56,7 +56,10 @@ namespace dwarf {
 
 class AddressRanges {
  public:
-  AddressRanges(string_view data) : section_(data), next_unit_(data) {}
+  AddressRanges(string_view data, Endian endian)
+      : section_(data), next_unit_(data) {
+    sizes_.SetEndian(endian);
+  }
 
   // Offset into .debug_info for the current compilation unit.
   uint64_t debug_info_offset() { return debug_info_offset_; }
@@ -160,7 +163,7 @@ bool LocationList::NextEntry() {
     // Base address selection, nothing more to do.
   } else {
     // Need to skip the location description.
-    uint16_t length = ReadFixed<uint16_t>(&remaining_);
+    uint16_t length = ReadEndian<uint16_t>(&remaining_, sizes_.endian());
     SkipBytes(length, &remaining_);
   }
   return true;
@@ -291,7 +294,7 @@ static bool ReadDWARFAddressRanges(const dwarf::File& file, RangeSink* sink) {
     std::string missing_;
   } map(file);
 
-  dwarf::AddressRanges ranges(file.debug_aranges);
+  dwarf::AddressRanges ranges(file.debug_aranges, file.endian);
 
   while (ranges.NextUnit()) {
     std::string filename = map.GetFilename(ranges.debug_info_offset());
@@ -452,7 +455,6 @@ static std::optional<uint64_t> ParseStaticAddressLocation(
   uint64_t raw = 0;
   switch (ReadFixed<uint8_t>(&location)) {
     case DW_OP_addr:
-      // TODO(haberman): endian?
       raw = cu.unit_sizes().ReadAddress(&location);
       break;
     case DW_OP_addrx:
@@ -677,6 +679,7 @@ static void ReadDWARFPubNames(dwarf::InfoReader& reader, string_view section,
 
   while (remaining.size() > 0) {
     dwarf::CompilationUnitSizes sizes;
+    sizes.SetEndian(reader.dwarf().endian);
     string_view full_unit = remaining;
     string_view unit = sizes.ReadInitialLength(&remaining);
     full_unit =
@@ -699,6 +702,7 @@ static void ReadDWARFStmtListRange(const dwarf::CU& cu, uint64_t offset,
   SkipBytes(offset, &data);
   string_view data_with_length = data;
   dwarf::CompilationUnitSizes sizes;
+  sizes.SetEndian(cu.unit_sizes().endian());
   data = sizes.ReadInitialLength(&data);
   data = data_with_length.substr(
       0, data.size() + (data.data() - data_with_length.data()));
