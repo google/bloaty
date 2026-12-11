@@ -12,10 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <cassert>
 #include <iostream>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -509,8 +511,86 @@ void ParseLoadCommands(RangeSink* sink) {
       [sink](const LoadCommand& cmd) { ParseLoadCommand(cmd, sink); });
 }
 
+struct LiteralSection {
+  uint64_t vmaddr;
+  uint64_t end;
+  uint64_t entry_size;  // 0 for S_CSTRING_LITERALS; fixed byte size otherwise.
+  string_view data;     // Section bytes for S_CSTRING_LITERALS.
+};
+
+template <class Segment, class Section>
+void CollectLiteralSections(LoadCommand cmd,
+                            std::vector<LiteralSection>* sections) {
+  auto segment = ReadStructAndAdvance<Segment>(&cmd.command_data);
+  if (segment.maxprot == VM_PROT_NONE) {
+    return;
+  }
+  uint32_t nsects = segment.nsects;
+  if (nsects > cmd.command_data.size() / sizeof(Section)) {
+    THROW("invalid section count in segment");
+  }
+  for (uint32_t j = 0; j < nsects; j++) {
+    auto section = ReadStructAndAdvance<Section>(&cmd.command_data);
+    uint64_t entry_size = 0;
+    switch (section.flags & SECTION_TYPE) {
+      case S_CSTRING_LITERALS:
+        break;
+      case S_4BYTE_LITERALS:
+        entry_size = 4;
+        break;
+      case S_8BYTE_LITERALS:
+        entry_size = 8;
+        break;
+      case S_16BYTE_LITERALS:
+        entry_size = 16;
+        break;
+      case S_LITERAL_POINTERS:
+        entry_size = cmd.is64bit ? 8 : 4;
+        break;
+      default:
+        continue;
+    }
+    uint64_t sec_addr = section.addr;
+    uint64_t sec_size = section.size;
+    if (sec_size == 0 || sec_size > UINT64_MAX - sec_addr) {
+      continue;
+    }
+    string_view sec_data;
+    if (entry_size == 0 && section.offset <= cmd.file_data.size() &&
+        sec_size <= cmd.file_data.size() - section.offset) {
+      sec_data = StrictSubstr(cmd.file_data, section.offset, sec_size);
+    }
+    sections->push_back({sec_addr, sec_addr + sec_size, entry_size, sec_data});
+  }
+}
+
+uint64_t LiteralSymbolSize(const std::vector<LiteralSection>& sections,
+                           uint64_t addr) {
+  auto it = std::upper_bound(
+      sections.begin(), sections.end(), addr,
+      [](uint64_t a, const LiteralSection& s) { return a < s.vmaddr; });
+  if (it == sections.begin()) {
+    return RangeSink::kUnknownSize;
+  }
+  const LiteralSection& sec = *--it;
+  if (addr >= sec.end) {
+    return RangeSink::kUnknownSize;
+  }
+  if (sec.entry_size > 0) {
+    return std::min(sec.entry_size, sec.end - addr);
+  }
+  uint64_t off = addr - sec.vmaddr;
+  if (off >= sec.data.size()) {
+    return RangeSink::kUnknownSize;
+  }
+  size_t nul = sec.data.substr(static_cast<size_t>(off)).find('\0');
+  return nul == string_view::npos ? RangeSink::kUnknownSize : nul + 1;
+}
+
 template <class NList>
-void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
+void ParseSymbolsFromSymbolTable(
+    const LoadCommand& cmd, const std::vector<LiteralSection>& literal_sections,
+    RangeSink* sink) {
   auto symtab_cmd = ReadStruct<symtab_command>(cmd.command_data);
 
   // Validate that nsyms count doesn't cause overflow or exceed file size
@@ -538,7 +618,8 @@ void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
     string_view name = ReadNullTerminated(&name_region);
 
     if (sink->data_source() >= DataSource::kSymbols) {
-      sink->AddVMRange("macho_symbols", sym.n_value, RangeSink::kUnknownSize,
+      uint64_t size = LiteralSymbolSize(literal_sections, sym.n_value);
+      sink->AddVMRange("macho_symbols", sym.n_value, size,
                        ItaniumDemangle(name, sink->data_source()));
     }
 
@@ -550,13 +631,28 @@ void ParseSymbolsFromSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
 }
 
 void ParseSymbols(string_view file_data, RangeSink* sink) {
-  ForEachLoadCommand(file_data, sink, [sink](const LoadCommand& cmd) {
+  std::vector<LiteralSection> lits;
+  if (sink->data_source() >= DataSource::kSymbols) {
+    ForEachLoadCommand(
+        sink->input_file().data(), nullptr, [&lits](const LoadCommand& cmd) {
+          if (cmd.cmd == LC_SEGMENT_64) {
+            CollectLiteralSections<segment_command_64, section_64>(cmd, &lits);
+          } else if (cmd.cmd == LC_SEGMENT) {
+            CollectLiteralSections<segment_command, section>(cmd, &lits);
+          }
+        });
+    std::stable_sort(lits.begin(), lits.end(),
+                     [](const LiteralSection& a, const LiteralSection& b) {
+                       return a.vmaddr < b.vmaddr;
+                     });
+  }
+  ForEachLoadCommand(file_data, sink, [&lits, sink](const LoadCommand& cmd) {
     switch (cmd.cmd) {
       case LC_SYMTAB:
         if (cmd.is64bit) {
-          ParseSymbolsFromSymbolTable<nlist_64>(cmd, sink);
+          ParseSymbolsFromSymbolTable<nlist_64>(cmd, lits, sink);
         } else {
-          ParseSymbolsFromSymbolTable<struct nlist>(cmd, sink);
+          ParseSymbolsFromSymbolTable<struct nlist>(cmd, lits, sink);
         }
         break;
       case LC_DYSYMTAB:
