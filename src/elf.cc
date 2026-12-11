@@ -821,9 +821,9 @@ static void CheckNotObject(const char* source, RangeSink* sink) {
   }
 }
 
-static bool ElfMachineToCapstone(Elf64_Half e_machine, cs_arch* arch,
+static bool ElfMachineToCapstone(const ElfFile& elf, cs_arch* arch,
                                  cs_mode* mode) {
-  switch (e_machine) {
+  switch (elf.header().e_machine) {
     case EM_386:
       *arch = CS_ARCH_X86;
       *mode = CS_MODE_32;
@@ -845,6 +845,10 @@ static bool ElfMachineToCapstone(Elf64_Half e_machine, cs_arch* arch,
       return true;
     case EM_MIPS:
       *arch = CS_ARCH_MIPS;
+      *mode = static_cast<cs_mode>(
+          (elf.is_64bit() ? CS_MODE_MIPS64 : CS_MODE_MIPS32) |
+          (elf.endian() == Endian::kBig ? CS_MODE_BIG_ENDIAN
+                                        : CS_MODE_LITTLE_ENDIAN));
       return true;
     case EM_PPC:
       *arch = CS_ARCH_PPC;
@@ -884,8 +888,7 @@ static bool ReadElfArchMode(const InputFile& file, cs_arch* arch,
                saw_elf = true;
                // Last .o file wins?  (For .a files)?  It's kind of arbitrary,
                // but a single .a file shouldn't have multiple archs in it.
-               capstone_available &=
-                   ElfMachineToCapstone(elf.header().e_machine, arch, mode);
+               capstone_available &= ElfMachineToCapstone(elf, arch, mode);
              });
   return saw_elf && capstone_available;
 }
@@ -1521,7 +1524,7 @@ class ElfObjectFile : public ObjectFile {
 
       uint64_t fileoff;
       if (!base_map.vm_map.Translate(vmaddr, &fileoff)) {
-        THROWF("Couldn't translate VM address for function $0", symbol);
+        THROWF("Couldn't translate VM address for function $0", *symbol);
       }
 
       info->text = StrictSubstr(file_data().data(), fileoff, size);
