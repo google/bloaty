@@ -67,6 +67,14 @@ void AdvancePastStruct(string_view* data) {
   *data = data->substr(sizeof(T));
 }
 
+void AdvanceOrFinish(string_view* data, uint64_t n) {
+  if (n >= data->size()) {
+    *data = string_view();
+  } else {
+    *data = StrictSubstr(*data, n);
+  }
+}
+
 enum class SectionCompressionType { Zlib, Zstd, None };
 
 // ElfFile /////////////////////////////////////////////////////////////////////
@@ -146,7 +154,9 @@ class ElfFile {
   class NoteIter {
    public:
     NoteIter(const Section& section)
-        : elf_(&section.elf()), remaining_(section.contents()) {
+        : elf_(&section.elf()),
+          remaining_(section.contents()),
+          align_(section.header().sh_addralign == 8 ? 8 : 4) {
       Next();
     }
 
@@ -162,6 +172,7 @@ class ElfFile {
     string_view name_;
     string_view descriptor_;
     string_view remaining_;
+    size_t align_;
     uint32_t type_;
     bool done_ = false;
   };
@@ -424,8 +435,9 @@ void ElfFile::Section::ReadRelocationWithAddend(Elf64_Word index,
 }
 
 void ElfFile::NoteIter::Next() {
-  if (remaining_.empty()) {
+  if (remaining_.size() < sizeof(Elf_Note)) {
     done_ = true;
+    remaining_ = string_view();
     return;
   }
 
@@ -444,9 +456,17 @@ void ElfFile::NoteIter::Next() {
     name_ = name_.substr(0, name_.size() - 1);
   }
 
-  remaining_ = StrictSubstr(remaining_, AlignUp(note.n_namesz, 4));
+  // Note alignment applies from the start of each note entry. sizeof(Elf_Note)
+  // is 12, so 8-byte alignment rounds (sizeof(Elf_Note) + n_namesz) up to 8.
+  // Clamping at EOF tolerates unpadded final notes; if n_descsz > 0,
+  // StrictSubstr below still throws on a truncated descriptor.
+  uint64_t name_skip =
+      CheckedAlignUp(CheckedAdd(sizeof(Elf_Note), note.n_namesz), align_) -
+      sizeof(Elf_Note);
+  AdvanceOrFinish(&remaining_, name_skip);
+
   descriptor_ = StrictSubstr(remaining_, 0, note.n_descsz);
-  remaining_ = StrictSubstr(remaining_, AlignUp(note.n_descsz, 4));
+  AdvanceOrFinish(&remaining_, CheckedAlignUp(note.n_descsz, align_));
 }
 
 bool ElfFile::Initialize() {
