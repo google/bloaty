@@ -1,0 +1,173 @@
+# Regression test for Mach-O literal-section symbol sizing (issue #176):
+# Symbols in S_CSTRING_LITERALS, fixed-width literal sections, and
+# S_LITERAL_POINTERS must not absorb subsequent anonymous literals.
+#
+# RUN: %yaml2obj --docnum=1 %s -o %t64.bin
+# RUN: %bloaty %t64.bin -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=CU64
+# RUN: %bloaty %t64.bin -d symbols --raw-map --domain=vm | %FileCheck %s --check-prefix=SYM64
+# RUN: %yaml2obj --docnum=2 %s -o %t32.bin
+# RUN: %bloaty %t32.bin -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=CU32
+
+# CU64: VM MAP:
+# CU64: 100002000-100002011{{[[:space:]]+}}17{{[[:space:]]+}}literals.m
+# CU64: 100002011-100006000{{[[:space:]]+}}16367{{[[:space:]]+}}[__TEXT,__cstring]
+# CU64: 100006000-100006008{{[[:space:]]+}}8{{[[:space:]]+}}literals.m
+# CU64: 100006008-100007000{{[[:space:]]+}}4088{{[[:space:]]+}}[__TEXT,__literal8]
+
+# SYM64: VM MAP:
+# SYM64: 100002000-100002011{{[[:space:]]+}}17{{[[:space:]]+}}_hex_map
+# SYM64: 100002011-100006000{{[[:space:]]+}}16367{{[[:space:]]+}}[__TEXT,__cstring]
+# SYM64: 100006000-100006008{{[[:space:]]+}}8{{[[:space:]]+}}_dbl_const
+# SYM64: 100006008-100007000{{[[:space:]]+}}4088{{[[:space:]]+}}[__TEXT,__literal8]
+
+# CU32: VM MAP:
+# CU32: 2000-2004{{[[:space:]]+}}4{{[[:space:]]+}}m32_lit.c
+# CU32: 2004-2800{{[[:space:]]+}}2044{{[[:space:]]+}}[__TEXT,__lit_ptr]
+
+## Doc 1: 64-bit Mach-O with __cstring + __literal8 and embedded __DWARF
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  { magic: 0xFEEDFACF, cputype: 0x100000C, cpusubtype: 0x0, filetype: 0x2,
+    ncmds: 4, sizeofcmds: 640, flags: 0x0, reserved: 0x0 }
+LoadCommands:
+  - cmd: LC_SEGMENT_64
+    cmdsize: 232
+    segname: __TEXT
+    vmaddr: 0x100000000
+    vmsize: 0x7000
+    fileoff: 0
+    filesize: 0x7000
+    maxprot: 5
+    initprot: 5
+    nsects: 2
+    flags: 0
+    Sections:
+      - { sectname: __cstring, segname: __TEXT, addr: 0x100002000, size: 0x4000,
+          offset: 0x2000, align: 0, reloff: 0, nreloc: 0, flags: 0x2,
+          reserved1: 0, reserved2: 0, reserved3: 0,
+          content: '3031323334353637383961626364656600' }
+      - { sectname: __literal8, segname: __TEXT, addr: 0x100006000, size: 0x1000,
+          offset: 0x6000, align: 3, reloff: 0, nreloc: 0, flags: 0x4,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+  - { cmd: LC_SEGMENT_64, cmdsize: 72, segname: __LINKEDIT, vmaddr: 0x100007000,
+      vmsize: 0x1000, fileoff: 0x7000, filesize: 64, maxprot: 1, initprot: 1,
+      nsects: 0, flags: 0 }
+  - cmd: LC_SEGMENT_64
+    cmdsize: 312
+    segname: __DWARF
+    vmaddr: 0x100008000
+    vmsize: 0x1000
+    fileoff: 32768
+    filesize: 65
+    maxprot: 0
+    initprot: 0
+    nsects: 3
+    flags: 0
+    Sections:
+      - { sectname: __debug_info, segname: __DWARF, addr: 0x100008000, size: 39,
+          offset: 32768, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __debug_abbrev, segname: __DWARF, addr: 0x100008027, size: 15,
+          offset: 32807, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+      - { sectname: __debug_str, segname: __DWARF, addr: 0x100008036, size: 11,
+          offset: 32822, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0, reserved3: 0 }
+  - { cmd: LC_SYMTAB, cmdsize: 24, symoff: 0x7000, nsyms: 2, stroff: 0x7020,
+      strsize: 24 }
+LinkEditData:
+  NameList:
+    - { n_strx: 1,  n_type: 0xE, n_sect: 1, n_desc: 0, n_value: 0x100002000 }
+    - { n_strx: 10, n_type: 0xE, n_sect: 2, n_desc: 0, n_value: 0x100006000 }
+  StringTable: [ '', '_hex_map', '_dbl_const' ]
+DWARF:
+  debug_str: [ 'literals.m' ]
+  debug_abbrev:
+    - ID: 0
+      Table:
+        - { Code: 0x1, Tag: DW_TAG_compile_unit, Children: DW_CHILDREN_yes,
+            Attributes: [ { Attribute: DW_AT_name, Form: DW_FORM_strp } ] }
+        - { Code: 0x2, Tag: DW_TAG_variable, Children: DW_CHILDREN_no,
+            Attributes: [ { Attribute: DW_AT_location, Form: DW_FORM_exprloc } ] }
+  debug_info:
+    - Version: 4
+      AbbrevTableID: 0
+      AddrSize: 8
+      Entries:
+        - { AbbrCode: 0x1, Values: [ { Value: 0 } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 9, BlockData: [3, 0, 32, 0, 0, 1, 0, 0, 0] } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 9, BlockData: [3, 0, 96, 0, 0, 1, 0, 0, 0] } ] }
+        - { AbbrCode: 0x0 }
+...
+
+## Doc 2: 32-bit Mach-O with 4-byte S_LITERAL_POINTERS
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  { magic: 0xFEEDFACE, cputype: 0x7, cpusubtype: 0x3, filetype: 0x2,
+    ncmds: 4, sizeofcmds: 464, flags: 0x0 }
+LoadCommands:
+  - cmd: LC_SEGMENT
+    cmdsize: 124
+    segname: __TEXT
+    vmaddr: 0x1000
+    vmsize: 0x1800
+    fileoff: 0
+    filesize: 0x1800
+    maxprot: 5
+    initprot: 5
+    nsects: 1
+    flags: 0
+    Sections:
+      - { sectname: __lit_ptr, segname: __TEXT, addr: 0x2000, size: 0x800,
+          offset: 0x1000, align: 2, reloff: 0, nreloc: 0, flags: 0x5,
+          reserved1: 0, reserved2: 0 }
+  - { cmd: LC_SEGMENT, cmdsize: 56, segname: __LINKEDIT, vmaddr: 0x2800,
+      vmsize: 0x1000, fileoff: 0x1800, filesize: 32, maxprot: 1, initprot: 1,
+      nsects: 0, flags: 0 }
+  - cmd: LC_SEGMENT
+    cmdsize: 260
+    segname: __DWARF
+    vmaddr: 0x4000
+    vmsize: 0x1000
+    fileoff: 10240
+    filesize: 49
+    maxprot: 0
+    initprot: 0
+    nsects: 3
+    flags: 0
+    Sections:
+      - { sectname: __debug_info, segname: __DWARF, addr: 0x4000, size: 24,
+          offset: 10240, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0 }
+      - { sectname: __debug_abbrev, segname: __DWARF, addr: 0x4018, size: 15,
+          offset: 10264, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0 }
+      - { sectname: __debug_str, segname: __DWARF, addr: 0x4027, size: 10,
+          offset: 10279, align: 0, reloff: 0, nreloc: 0, flags: 0x0,
+          reserved1: 0, reserved2: 0 }
+  - { cmd: LC_SYMTAB, cmdsize: 24, symoff: 0x1800, nsyms: 1, stroff: 0x180C,
+      strsize: 12 }
+LinkEditData:
+  NameList:
+    - { n_strx: 1, n_type: 0xE, n_sect: 1, n_desc: 0, n_value: 0x2000 }
+  StringTable: [ '', '_ptr32' ]
+DWARF:
+  debug_str: [ 'm32_lit.c' ]
+  debug_abbrev:
+    - ID: 0
+      Table:
+        - { Code: 0x1, Tag: DW_TAG_compile_unit, Children: DW_CHILDREN_yes,
+            Attributes: [ { Attribute: DW_AT_name, Form: DW_FORM_strp } ] }
+        - { Code: 0x2, Tag: DW_TAG_variable, Children: DW_CHILDREN_no,
+            Attributes: [ { Attribute: DW_AT_location, Form: DW_FORM_exprloc } ] }
+  debug_info:
+    - Version: 4
+      AbbrevTableID: 0
+      AddrSize: 4
+      Entries:
+        - { AbbrCode: 0x1, Values: [ { Value: 0 } ] }
+        - { AbbrCode: 0x2, Values: [ { Value: 5, BlockData: [3, 0, 32, 0, 0] } ] }
+        - { AbbrCode: 0x0 }
+...
