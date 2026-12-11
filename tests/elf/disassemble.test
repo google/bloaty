@@ -1,0 +1,111 @@
+# Test ELF --disassemble across x86_64, MIPS32 LE, and untranslatable VM
+# addresses, ensuring Capstone allocations are freed cleanly under LSan and
+# EM_MIPS initializes cs_mode.
+#
+# RUN: %yaml2obj --docnum=1 %s -o %t.x64
+# RUN: %bloaty --disassemble=fn %t.x64 | %FileCheck %s --check-prefix=X64
+#
+# RUN: %yaml2obj --docnum=2 %s -o %t.mips
+# RUN: %bloaty --disassemble=mips_fn %t.mips | %FileCheck %s --check-prefix=MIPS
+#
+# RUN: %yaml2obj --docnum=3 %s -o %t.unmapped
+# RUN: not %bloaty --disassemble=unmapped_fn %t.unmapped 2>&1 | %FileCheck %s --check-prefix=UNMAPPED
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x401000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x401000
+    Content:         554889e55dc3
+Symbols:
+  - Name:            fn
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x401000
+    Size:            6
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS32
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_MIPS
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x401000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x401000
+    Content:         0800e00300000000
+Symbols:
+  - Name:            mips_fn
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x401000
+    Size:            8
+...
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .mapped
+    LastSec:         .mapped
+    VAddr:           0x401000
+    Align:           0x1000
+Sections:
+  - Name:            .mapped
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x401000
+    Size:            0x10
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x402000
+    Content:         c3
+Symbols:
+  - Name:            unmapped_fn
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x402000
+    Size:            1
+...
+
+# X64:      push     rbp
+# X64-NEXT: mov      rbp,rsp
+# X64-NEXT: pop      rbp
+# X64-NEXT: ret
+
+# MIPS:      jr       $ra
+# MIPS-NEXT: nop
+
+# UNMAPPED: Couldn't translate VM address for function unmapped_fn

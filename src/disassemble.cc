@@ -37,6 +37,43 @@ static std::string RightPad(const std::string& input, size_t size) {
   return ret;
 }
 
+class CapstoneHandle {
+ public:
+  CapstoneHandle(cs_arch arch, cs_mode mode) {
+    if (cs_open(arch, mode, &handle_) != CS_ERR_OK) {
+      THROW("Couldn't initialize Capstone");
+    }
+    if (cs_option(handle_, CS_OPT_DETAIL, CS_OPT_ON) != CS_ERR_OK) {
+      cs_close(&handle_);
+      THROW("Couldn't initialize Capstone");
+    }
+  }
+  CapstoneHandle(const CapstoneHandle&) = delete;
+  CapstoneHandle& operator=(const CapstoneHandle&) = delete;
+  ~CapstoneHandle() { cs_close(&handle_); }
+
+  csh get() const { return handle_; }
+
+ private:
+  csh handle_ = 0;
+};
+
+class CapstoneInsn {
+ public:
+  CapstoneInsn(cs_insn* insn, size_t count) : insn_(insn), count_(count) {}
+  CapstoneInsn(const CapstoneInsn&) = delete;
+  CapstoneInsn& operator=(const CapstoneInsn&) = delete;
+  ~CapstoneInsn() {
+    if (insn_ != nullptr) {
+      cs_free(insn_, count_);
+    }
+  }
+
+ private:
+  cs_insn* insn_ = nullptr;
+  size_t count_ = 0;
+};
+
 }  // anonymous namespace
 
 bool CanDisassembleFindReferences(cs_arch arch) {
@@ -49,31 +86,30 @@ void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink) {
     return;
   }
 
-  csh handle;
-  if (cs_open(info.arch, info.mode, &handle) != CS_ERR_OK ||
-      cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON) != CS_ERR_OK) {
-    THROW("Couldn't initialize Capstone");
-  }
+  CapstoneHandle handle(info.arch, info.mode);
 
   if (info.text.size() == 0) {
-    cs_close(&handle);
     THROW("Tried to disassemble empty function.");
   }
 
-  cs_insn* in = cs_malloc(handle);
+  cs_insn* in = cs_malloc(handle.get());
+  if (in == nullptr) {
+    THROW("Couldn't allocate Capstone instruction.");
+  }
+  CapstoneInsn in_guard(in, 1);
   uint64_t address = info.start_address;
   const uint8_t* ptr = reinterpret_cast<const uint8_t*>(info.text.data());
   size_t size = info.text.size();
 
   while (size > 0) {
-    if (!cs_disasm_iter(handle, &ptr, &size, &address, in)) {
+    if (!cs_disasm_iter(handle.get(), &ptr, &size, &address, in)) {
       // Some symbols that end up in the .text section aren't really functions
       // but data.  Not sure why this happens.
       if (verbose_level > 1) {
         printf("Error disassembling function at address: %" PRIx64 "\n",
                address);
       }
-      goto cleanup;
+      return;
     }
 
     size_t count = in->detail->x86.op_count;
@@ -90,10 +126,6 @@ void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink) {
       }
     }
   }
-
-cleanup:
-  cs_free(in, 1);
-  cs_close(&handle);
 }
 
 bool TryGetJumpTarget(cs_arch arch, cs_insn* in, uint64_t* target) {
@@ -120,6 +152,9 @@ bool TryGetJumpTarget(cs_arch arch, cs_insn* in, uint64_t* target) {
         case X86_INS_JP:
         case X86_INS_JS:
         case X86_INS_CALL: {
+          if (in->detail == nullptr || in->detail->x86.op_count == 0) {
+            return false;
+          }
           auto op0 = in->detail->x86.operands[0];
           if (op0.type == X86_OP_IMM) {
             *target = op0.imm;
@@ -138,20 +173,17 @@ bool TryGetJumpTarget(cs_arch arch, cs_insn* in, uint64_t* target) {
 std::string DisassembleFunction(const DisassemblyInfo& info) {
   std::string ret;
 
-  csh handle;
-  if (cs_open(info.arch, info.mode, &handle) != CS_ERR_OK ||
-      cs_option(handle, CS_OPT_DETAIL, CS_OPT_ON) != CS_ERR_OK) {
-    THROW("Couldn't initialize Capstone");
-  }
+  CapstoneHandle handle(info.arch, info.mode);
 
   if (info.text.size() == 0) {
     THROW("Tried to disassemble empty function.");
   }
 
-  cs_insn* insn;
-  size_t count =
-      cs_disasm(handle, reinterpret_cast<const uint8_t*>(info.text.data()),
-                info.text.size(), info.start_address, 0, &insn);
+  cs_insn* insn = nullptr;
+  size_t count = cs_disasm(handle.get(),
+                           reinterpret_cast<const uint8_t*>(info.text.data()),
+                           info.text.size(), info.start_address, 0, &insn);
+  CapstoneInsn insn_guard(insn, count);
 
   if (count == 0) {
     THROW("Error disassembling function.");
@@ -164,7 +196,7 @@ std::string DisassembleFunction(const DisassemblyInfo& info) {
     uint64_t target;
     if (TryGetJumpTarget(info.arch, in, &target) &&
         target >= info.start_address &&
-        target < info.start_address + info.text.size()) {
+        (target - info.start_address) < info.text.size()) {
       local_labels[target] = 0;  // Fill in real value later.
     }
   }
@@ -222,7 +254,6 @@ std::string DisassembleFunction(const DisassemblyInfo& info) {
                     RightPad(std::string(mnemonic), 8), " ", op_str, "\n");
   }
 
-  cs_close(&handle);
   return ret;
 }
 
