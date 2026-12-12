@@ -15,7 +15,6 @@
 #include <tuple>
 
 #include "bloaty.h"
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace bloaty {
