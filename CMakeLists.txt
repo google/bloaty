@@ -32,6 +32,14 @@ endif()
 set(BLOATY_LIB_FUZZING_ENGINE "${_bloaty_fuzz_default}" CACHE STRING
     "Fuzzing engine link flags or library path (seeded from LIB_FUZZING_ENGINE).")
 unset(_bloaty_fuzz_default)
+set(_bloaty_assertions_default OFF)
+if(BLOATY_LIB_FUZZING_ENGINE)
+  set(_bloaty_assertions_default ON)
+endif()
+option(BLOATY_ENABLE_ASSERTIONS
+       "Keep assert() enabled in non-Debug builds (defaults ON for fuzz builds)."
+       ${_bloaty_assertions_default})
+unset(_bloaty_assertions_default)
 option(BLOATY_PREFER_SYSTEM_ABSL "Prefer to use the system absl if available" YES)
 option(BLOATY_PREFER_SYSTEM_CAPSTONE "Prefer to use the system capstone if available" YES)
 option(BLOATY_PREFER_SYSTEM_PROTOBUF "Prefer to use the system protobuf if available" YES)
@@ -346,13 +354,14 @@ set(DEMANGLE_SOURCES
 )
 
 # Baseline build flags applied only to Bloaty's own targets so user-supplied
-# CMAKE_CXX_FLAGS and third-party build flags are preserved.
+# CMAKE_CXX_FLAGS* and third-party build flags are preserved.
 if(NOT MSVC)
   check_cxx_compiler_flag(-fdiagnostics-color=always SUPPORTS_COLOR_ALWAYS)
 endif()
 separate_arguments(_bloaty_extra_cxx_flags NATIVE_COMMAND "${BLOATY_EXTRA_CXX_FLAGS}")
 
 function(bloaty_apply_flags target)
+  cmake_parse_arguments(ARG "SKIP_ASSERTIONS" "" "" ${ARGN})
   if(MSVC)
     target_compile_options(${target} PRIVATE /EHsc /wd4018)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
@@ -360,6 +369,13 @@ function(bloaty_apply_flags target)
     target_compile_options(${target} PRIVATE -W -Wall -Wno-sign-compare)
     if(SUPPORTS_COLOR_ALWAYS)
       target_compile_options(${target} PRIVATE -fdiagnostics-color=always)
+    endif()
+  endif()
+  if(BLOATY_ENABLE_ASSERTIONS AND NOT ARG_SKIP_ASSERTIONS)
+    if(MSVC)
+      target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:/UNDEBUG>")
+    else()
+      target_compile_options(${target} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-UNDEBUG>")
     endif()
   endif()
   if(BLOATY_ENABLE_ASAN)
@@ -381,12 +397,6 @@ function(bloaty_apply_flags target)
   endif()
 endfunction()
 
-if(NOT MSVC)
-  set(CMAKE_CXX_FLAGS_DEBUG "-g")
-  set(CMAKE_CXX_FLAGS_RELEASE "-O2")
-  set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g1")
-endif()
-
 add_library(bloaty_demangle STATIC ${DEMANGLE_SOURCES})
 target_include_directories(bloaty_demangle SYSTEM PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/demangle/config"
@@ -401,7 +411,7 @@ target_compile_definitions(bloaty_demangle
   PRIVATE
     NDEBUG
 )
-bloaty_apply_flags(bloaty_demangle)
+bloaty_apply_flags(bloaty_demangle SKIP_ASSERTIONS)
 if(MSVC)
   target_compile_options(bloaty_demangle PRIVATE /wd4244 /wd4267)
 else()
