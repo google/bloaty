@@ -34,6 +34,13 @@ using std::string_view;
 namespace bloaty {
 namespace macho {
 
+static_assert(sizeof(struct nlist) == 12,
+              "struct nlist must match 32-bit Mach-O on-disk layout");
+static_assert(sizeof(struct nlist_64) == 16,
+              "struct nlist_64 must match 64-bit Mach-O on-disk layout");
+static_assert(sizeof(union lc_str) == 4,
+              "union lc_str must match Mach-O on-disk layout");
+
 // segname (& sectname) may NOT be NULL-terminated,
 //   i.e. can use up all 16 chars, e.g. '__gcc_except_tab' (no '\0'!)
 //   hence specifying size when constructing std::string

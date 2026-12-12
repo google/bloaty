@@ -75,4 +75,5 @@ python3 update_headers.py --dry-run
 Current patches:
 
 - **`mach_machine.h.patch`**: Adds `__has_include()` guards and fallback `integer_t` typedef for cross-platform compatibility
-- **`mach-o_loader.h.patch`**: Changes `#include <mach/vm_prot.h>` to `#include "../mach/vm_prot.h"` to use bundled header
+- **`mach-o_loader.h.patch`**: Uses bundled `../mach/vm_prot.h` and omits `union lc_str::ptr` under `_WIN64` so `sizeof(union lc_str) == 4` on LLP64 Windows x64
+- **`mach-o_nlist.h.patch`**: Omits `struct nlist::n_un.n_name` under `_WIN64` so `sizeof(struct nlist) == 12` on LLP64 Windows x64
