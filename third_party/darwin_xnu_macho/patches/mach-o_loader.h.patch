@@ -1,5 +1,5 @@
---- loader.h.orig	2025-11-05 14:28:11
-+++ loader.h	2025-11-05 14:16:53
+--- loader.h.orig	2026-12-12 02:11:38.486461410 +0000
++++ loader.h	2026-12-12 02:11:33.298114810 +0000
 @@ -40,9 +40,7 @@
   * <mach/vm_prot.h> is needed here for the vm_prot_t type and contains the 
   * constants that are or'ed together for the possible values of this type.
@@ -11,3 +11,12 @@
  
  /*
   * <machine/thread_status.h> is expected to define the flavors of the thread
+@@ -359,7 +357,7 @@
+  */
+ union lc_str {
+ 	uint32_t	offset;	/* offset to the string */
+-#ifndef __LP64__
++#if !defined(__LP64__) && !defined(_WIN64)
+ 	char		*ptr;	/* pointer to the string */
+ #endif 
+ };
