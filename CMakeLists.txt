@@ -20,6 +20,15 @@ option(BLOATY_ENABLE_UBSAN "Enable undefined behavior sanitizer." OFF)
 option(BLOATY_ENABLE_CMAKETARGETS "Enable installing cmake target files." ON)
 option(BLOATY_ENABLE_BUILDID "Enable build id." ON)
 option(BLOATY_ENABLE_RE2 "Enable the support for regular expression functions." ON)
+set(BLOATY_EXTRA_CXX_FLAGS "" CACHE STRING
+    "Extra C++ compile flags applied only to Bloaty targets.")
+set(_bloaty_fuzz_default "")
+if(DEFINED ENV{LIB_FUZZING_ENGINE})
+  set(_bloaty_fuzz_default "$ENV{LIB_FUZZING_ENGINE}")
+endif()
+set(BLOATY_LIB_FUZZING_ENGINE "${_bloaty_fuzz_default}" CACHE STRING
+    "Fuzzing engine link flags or library path (seeded from LIB_FUZZING_ENGINE).")
+unset(_bloaty_fuzz_default)
 option(BLOATY_PREFER_SYSTEM_ABSL "Prefer to use the system absl if available" YES)
 option(BLOATY_PREFER_SYSTEM_CAPSTONE "Prefer to use the system capstone if available" YES)
 option(BLOATY_PREFER_SYSTEM_PROTOBUF "Prefer to use the system protobuf if available" YES)
@@ -92,9 +101,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
       FORCE)
 endif()
 
-# Set MSVC runtime before adding third-party libraries.
+# Set MSVC runtime and intra-project parallelism before adding third-party libraries.
 if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  if(CMAKE_GENERATOR MATCHES "Visual Studio")
+    add_compile_options(/MP)
+  endif()
 endif()
 
 # Helper function for checking out missing Git submodules once.
@@ -298,18 +310,51 @@ set_source_files_properties(
   ${DEMANGLE_SOURCES}
   PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 
-# Baseline build flags.
+# Baseline build flags applied only to Bloaty's own targets so user-supplied
+# CMAKE_CXX_FLAGS and third-party build flags are preserved.
+if(NOT MSVC)
+  check_cxx_compiler_flag(-fdiagnostics-color=always SUPPORTS_COLOR_ALWAYS)
+endif()
+separate_arguments(_bloaty_extra_cxx_flags NATIVE_COMMAND "${BLOATY_EXTRA_CXX_FLAGS}")
+
+function(bloaty_apply_flags target)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /EHsc /wd4018)
+    target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+  else()
+    target_compile_options(${target} PRIVATE -W -Wall -Wno-sign-compare)
+    if(SUPPORTS_COLOR_ALWAYS)
+      target_compile_options(${target} PRIVATE -fdiagnostics-color=always)
+    endif()
+  endif()
+  if(BLOATY_ENABLE_ASAN)
+    target_compile_options(${target} PRIVATE -fsanitize=address)
+    target_link_options(${target} PRIVATE -fsanitize=address)
+  endif()
+  if(BLOATY_ENABLE_UBSAN)
+    target_compile_options(${target} PRIVATE -fsanitize=undefined)
+    target_link_options(${target} PRIVATE -fsanitize=undefined)
+  endif()
+  if(_bloaty_extra_cxx_flags)
+    target_compile_options(${target} PRIVATE ${_bloaty_extra_cxx_flags})
+  endif()
+  if(UNIX AND NOT APPLE AND BLOATY_ENABLE_BUILDID)
+    get_target_property(_target_type ${target} TYPE)
+    if(_target_type STREQUAL "EXECUTABLE")
+      target_link_options(${target} PRIVATE -Wl,--build-id)
+    endif()
+  endif()
+endfunction()
+
 if(MSVC)
-  set(CMAKE_CXX_FLAGS "/EHsc /wd4018 /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX")
   set_source_files_properties(${DEMANGLE_SOURCES}
-                              PROPERTIES COMPILE_FLAGS "/wd4244 /wd4267")
+                              PROPERTIES COMPILE_OPTIONS "/wd4244;/wd4267")
 else()
-  set(CMAKE_CXX_FLAGS "-W -Wall -Wno-sign-compare")
   set(CMAKE_CXX_FLAGS_DEBUG "-g")
   set(CMAKE_CXX_FLAGS_RELEASE "-O2")
   set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g1")
   set_source_files_properties(${DEMANGLE_SOURCES}
-                              PROPERTIES COMPILE_FLAGS -Wno-unused-parameter)
+                              PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
 endif()
 
 add_definitions(
@@ -317,34 +362,6 @@ add_definitions(
   -DSWIFT_STDLIB_HAS_TYPE_PRINTING=1
   -DSWIFT_SUPPORT_OLD_MANGLING=1
 )
-
-if(APPLE)
-elseif(UNIX)
-  if(BLOATY_ENABLE_BUILDID)
-    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--build-id")
-  endif()
-endif()
-
-# When using Ninja, compiler output won't be colorized without this.
-CHECK_CXX_COMPILER_FLAG(-fdiagnostics-color=always SUPPORTS_COLOR_ALWAYS)
-if(SUPPORTS_COLOR_ALWAYS)
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fdiagnostics-color=always")
-endif()
-
-# Implement ASAN/UBSAN options
-if(BLOATY_ENABLE_ASAN)
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address")
-  set(CMAKE_LINKER_FLAGS_DEBUG "${CMAKE_LINKER_FLAGS_DEBUG} -fsanitize=address")
-endif()
-
-if(BLOATY_ENABLE_UBSAN)
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=undefined")
-  set(CMAKE_LINKER_FLAGS_DEBUG "${CMAKE_LINKER_FLAGS_DEBUG} -fsanitize=undefined")
-endif()
-
-if(DEFINED ENV{CXXFLAGS})
-  set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} $ENV{CXXFLAGS}")
-endif()
 
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/src)
 if(PROTOBUF_FOUND)
@@ -428,14 +445,17 @@ list(APPEND LIBBLOATY_DEPS
 )
 
 target_link_libraries(libbloaty ${LIBBLOATY_DEPS})
+bloaty_apply_flags(libbloaty)
 
-if(DEFINED ENV{LIB_FUZZING_ENGINE})
-  message("LIB_FUZZING_ENGINE set, building fuzz_target instead of Bloaty")
+if(BLOATY_LIB_FUZZING_ENGINE)
+  message(STATUS "BLOATY_LIB_FUZZING_ENGINE set, building fuzz_target instead of bloaty")
   add_executable(fuzz_target tests/fuzz_target.cc)
-  target_link_libraries(fuzz_target ${LIBBLOATY_LIBS} $ENV{LIB_FUZZING_ENGINE})
+  target_link_libraries(fuzz_target ${LIBBLOATY_LIBS} ${BLOATY_LIB_FUZZING_ENGINE})
+  bloaty_apply_flags(fuzz_target)
 else()
   add_executable(bloaty src/main.cc)
   target_link_libraries(bloaty ${LIBBLOATY_LIBS})
+  bloaty_apply_flags(bloaty)
 
   set_property(TARGET bloaty PROPERTY FOLDER "bloaty")
 
@@ -492,11 +512,13 @@ else()
       foreach(target ${TEST_TARGETS})
         add_executable(${target} tests/${target}.cc)
         target_link_libraries(${target} ${LIBBLOATY_LIBS} gtest_main)
+        bloaty_apply_flags(${target})
         set_property(TARGET ${target} PROPERTY FOLDER "tests")
       endforeach(target)
 
       add_executable(fuzz_test tests/fuzz_target.cc tests/fuzz_driver.cc)
       target_link_libraries(fuzz_test ${LIBBLOATY_LIBS})
+      bloaty_apply_flags(fuzz_test)
       set_property(TARGET fuzz_test PROPERTY FOLDER "tests")
 
       foreach(testlib gtest gtest_main)
