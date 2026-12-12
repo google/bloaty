@@ -12,6 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_OPTIMIZE_DEPENDENCIES ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)  # Group projects in visual studio
 
 # Options we define for users.
@@ -22,6 +23,8 @@ option(BLOATY_ENABLE_BUILDID "Enable build id." ON)
 option(BLOATY_ENABLE_RE2 "Enable the support for regular expression functions." ON)
 set(BLOATY_EXTRA_CXX_FLAGS "" CACHE STRING
     "Extra C++ compile flags applied only to Bloaty targets.")
+set(BLOATY_PROTOC_EXECUTABLE "" CACHE FILEPATH
+    "Optional path to a prebuilt protoc matching the protobuf version.")
 set(_bloaty_fuzz_default "")
 if(DEFINED ENV{LIB_FUZZING_ENGINE})
   set(_bloaty_fuzz_default "$ENV{LIB_FUZZING_ENGINE}")
@@ -148,10 +151,6 @@ if(NOT absl_FOUND)
   unset(BUILD_TESTING)
 endif()
 
-if(BLOATY_ENABLE_RE2)
-  add_definitions(-DUSE_RE2)
-endif()
-
 include(CheckCXXCompilerFlag)
 
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
@@ -219,12 +218,60 @@ endif()
 
 if(PROTOBUF_FOUND)
   set(BLOATY_PROTOBUF_TARGET PkgConfig::PROTOBUF)
+  if(BLOATY_PROTOC_EXECUTABLE)
+    if(NOT EXISTS "${BLOATY_PROTOC_EXECUTABLE}")
+      message(FATAL_ERROR "BLOATY_PROTOC_EXECUTABLE does not exist: ${BLOATY_PROTOC_EXECUTABLE}")
+    endif()
+    set(_bloaty_protoc_cmd "${BLOATY_PROTOC_EXECUTABLE}")
+    set(_bloaty_protoc_dep "${BLOATY_PROTOC_EXECUTABLE}")
+  else()
+    find_program(PROTOC_EXECUTABLE NAMES protoc REQUIRED)
+    set(_bloaty_protoc_cmd "${PROTOC_EXECUTABLE}")
+    set(_bloaty_protoc_dep "${PROTOC_EXECUTABLE}")
+  endif()
 else()
   init_submodule(third_party/protobuf)
   set(protobuf_INSTALL OFF CACHE BOOL "Install protobuf binaries and file" FORCE)
   set(protobuf_BUILD_TESTS OFF CACHE BOOL "enable tests for proto2" FORCE)
   set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "enable shared libs for proto2" FORCE)
   set(protobuf_WITH_ZLIB OFF CACHE BOOL "Build protobuf with zlib support" FORCE)
+  if(BLOATY_PROTOC_EXECUTABLE)
+    if(NOT EXISTS "${BLOATY_PROTOC_EXECUTABLE}")
+      message(FATAL_ERROR "BLOATY_PROTOC_EXECUTABLE does not exist: ${BLOATY_PROTOC_EXECUTABLE}")
+    endif()
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/third_party/protobuf/version.json" _pb_version_json)
+    if(NOT _pb_version_json MATCHES "\"protoc_version\"[ \t]*:[ \t]*\"([0-9]+\\.[0-9]+(\\.[0-9]+)?)\"")
+      message(FATAL_ERROR "Could not parse protoc_version from third_party/protobuf/version.json")
+    endif()
+    set(_expected_protoc_ver "${CMAKE_MATCH_1}")
+    execute_process(
+      COMMAND "${BLOATY_PROTOC_EXECUTABLE}" --version
+      OUTPUT_VARIABLE _protoc_ver_out
+      RESULT_VARIABLE _protoc_ver_rc
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if(NOT _protoc_ver_rc EQUAL 0 OR NOT _protoc_ver_out MATCHES "libprotoc ([0-9]+\\.[0-9]+(\\.[0-9]+)?)")
+      message(FATAL_ERROR
+        "Failed to query version from BLOATY_PROTOC_EXECUTABLE (${BLOATY_PROTOC_EXECUTABLE}): ${_protoc_ver_out}")
+    endif()
+    set(_actual_protoc_ver "${CMAKE_MATCH_1}")
+    if(NOT _actual_protoc_ver STREQUAL _expected_protoc_ver)
+      message(FATAL_ERROR
+        "BLOATY_PROTOC_EXECUTABLE version ${_actual_protoc_ver} does not match "
+        "bundled protobuf ${_expected_protoc_ver}")
+    endif()
+    message(STATUS "Using host protoc ${_actual_protoc_ver}: ${BLOATY_PROTOC_EXECUTABLE}")
+    set(protobuf_BUILD_PROTOC_BINARIES OFF CACHE BOOL "Build protoc compiler" FORCE)
+    set(protobuf_BUILD_LIBPROTOC OFF CACHE BOOL "Build libprotoc" FORCE)
+    set(protobuf_BUILD_LIBUPB OFF CACHE BOOL "Build libupb" FORCE)
+    set(_bloaty_protoc_cmd "${BLOATY_PROTOC_EXECUTABLE}")
+    set(_bloaty_protoc_dep "${BLOATY_PROTOC_EXECUTABLE}")
+  else()
+    set(protobuf_BUILD_PROTOC_BINARIES ON CACHE BOOL "Build protoc compiler" FORCE)
+    set(protobuf_BUILD_LIBUPB ON CACHE BOOL "Build libupb" FORCE)
+    set(_bloaty_protoc_cmd "$<TARGET_FILE:protoc>")
+    set(_bloaty_protoc_dep protoc)
+  endif()
   add_subdirectory(third_party/protobuf EXCLUDE_FROM_ALL)
   foreach(_pb_target libprotobuf libprotobuf-lite libprotoc protoc)
     if(TARGET ${_pb_target})
@@ -273,14 +320,6 @@ else()
   set(BLOATY_ZSTD_TARGET libzstd_static)
 endif()
 
-include_directories(.)
-include_directories(src)
-include_directories("${CMAKE_CURRENT_BINARY_DIR}/src")
-
-include_directories(SYSTEM third_party/demangle/config)
-include_directories(SYSTEM third_party/demangle/llvm/include)
-include_directories(SYSTEM third_party/demangle/swift/include)
-
 set(LLVM_DEMANGLE_SOURCES
     third_party/demangle/llvm/lib/Demangle/ItaniumDemangle.cpp
     third_party/demangle/llvm/lib/Demangle/MicrosoftDemangle.cpp
@@ -305,10 +344,6 @@ set(DEMANGLE_SOURCES
     ${LLVM_DEMANGLE_SOURCES}
     ${SWIFT_DEMANGLE_SOURCES}
 )
-
-set_source_files_properties(
-  ${DEMANGLE_SOURCES}
-  PROPERTIES COMPILE_DEFINITIONS NDEBUG)
 
 # Baseline build flags applied only to Bloaty's own targets so user-supplied
 # CMAKE_CXX_FLAGS and third-party build flags are preserved.
@@ -346,43 +381,64 @@ function(bloaty_apply_flags target)
   endif()
 endfunction()
 
-if(MSVC)
-  set_source_files_properties(${DEMANGLE_SOURCES}
-                              PROPERTIES COMPILE_OPTIONS "/wd4244;/wd4267")
-else()
+if(NOT MSVC)
   set(CMAKE_CXX_FLAGS_DEBUG "-g")
   set(CMAKE_CXX_FLAGS_RELEASE "-O2")
   set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g1")
-  set_source_files_properties(${DEMANGLE_SOURCES}
-                              PROPERTIES COMPILE_OPTIONS "-Wno-unused-parameter")
 endif()
 
-add_definitions(
-  -DLLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1
-  -DSWIFT_STDLIB_HAS_TYPE_PRINTING=1
-  -DSWIFT_SUPPORT_OLD_MANGLING=1
+add_library(bloaty_demangle STATIC ${DEMANGLE_SOURCES})
+target_include_directories(bloaty_demangle SYSTEM PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/demangle/config"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/demangle/llvm/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/demangle/swift/include"
+)
+target_compile_definitions(bloaty_demangle
+  PUBLIC
+    LLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1
+    SWIFT_STDLIB_HAS_TYPE_PRINTING=1
+    SWIFT_SUPPORT_OLD_MANGLING=1
+  PRIVATE
+    NDEBUG
+)
+bloaty_apply_flags(bloaty_demangle)
+if(MSVC)
+  target_compile_options(bloaty_demangle PRIVATE /wd4244 /wd4267)
+else()
+  target_compile_options(bloaty_demangle PRIVATE -Wno-unused-parameter)
+endif()
+set_property(TARGET bloaty_demangle PROPERTY FOLDER "third_party")
+
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/src")
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
+         "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
+  MAIN_DEPENDENCY "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
+  DEPENDS "${_bloaty_protoc_dep}"
+  COMMAND "${_bloaty_protoc_cmd}"
+          "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
+          "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src"
+          "-I${CMAKE_CURRENT_SOURCE_DIR}/src"
+  VERBATIM
 )
 
-file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/src)
-if(PROTOBUF_FOUND)
-  add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
-           ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-    COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-        --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
-        -I${CMAKE_CURRENT_SOURCE_DIR}/src
-  )
-else()
-  add_custom_command(
-    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
-           ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
-    DEPENDS protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-    COMMAND protoc ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto
-        --cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src
-        -I${CMAKE_CURRENT_SOURCE_DIR}/src
-  )
+add_library(bloaty_proto STATIC
+  "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
+  "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
+)
+target_include_directories(bloaty_proto PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/src")
+target_link_libraries(bloaty_proto PUBLIC
+  ${BLOATY_PROTOBUF_TARGET}
+  # Referenced by ABSL_DCHECK inlined from generated bloaty.pb.h when
+  # building against system protobuf via pkg-config without -DNDEBUG.
+  absl::log_internal_message
+  absl::log_internal_check_op
+)
+if(NOT PROTOBUF_FOUND AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+  set_target_properties(libprotobuf PROPERTIES SYSTEM ON)
 endif()
+bloaty_apply_flags(bloaty_proto)
+set_property(TARGET bloaty_proto PROPERTY FOLDER "bloaty")
 
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty_package.bloaty
      DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
@@ -391,12 +447,13 @@ add_library(libbloaty STATIC
     src/bloaty.cc
     src/bloaty.h
     src/disassemble.cc
-    ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc
-    ${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h
     src/dwarf/attr.h
     src/dwarf/attr.cc
+    src/dwarf/dwarf_util.h
     src/dwarf/dwarf_util.cc
+    src/dwarf/debug_info.h
     src/dwarf/debug_info.cc
+    src/dwarf/line_info.h
     src/dwarf/line_info.cc
     src/dwarf.cc
     src/dwarf_constants.h
@@ -413,48 +470,45 @@ add_library(libbloaty STATIC
     src/util.cc
     src/util.h
     src/webassembly.cc
-
-    ${DEMANGLE_SOURCES}
-    )
+)
 set_property(TARGET libbloaty PROPERTY FOLDER "bloaty")
-
-set(LIBBLOATY_LIBS libbloaty)
-set(LIBBLOATY_DEPS
-  ${BLOATY_PROTOBUF_TARGET}
-  ${BLOATY_CAPSTONE_TARGET}
-  ${BLOATY_ZLIB_TARGET}
-  ${BLOATY_ZSTD_TARGET}
+target_include_directories(libbloaty PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 if(BLOATY_ENABLE_RE2)
-  list(APPEND LIBBLOATY_DEPS ${BLOATY_RE2_TARGET})
+  target_compile_definitions(libbloaty PUBLIC USE_RE2)
 endif()
-
-list(APPEND LIBBLOATY_DEPS
-  absl::config
-  absl::core_headers
-  absl::demangle_internal
-  absl::int128
-  absl::optional
-  absl::str_format
-  absl::strings
-  # Referenced by ABSL_DCHECK inlined from generated bloaty.pb.h when
-  # building against system protobuf via pkg-config without -DNDEBUG.
-  absl::log_internal_message
-  absl::log_internal_check_op
-  Threads::Threads
+target_link_libraries(libbloaty
+  PUBLIC
+    bloaty_proto
+    ${BLOATY_CAPSTONE_TARGET}
+    absl::config
+    absl::core_headers
+    absl::int128
+    absl::optional
+    absl::strings
+  PRIVATE
+    bloaty_demangle
+    ${BLOATY_ZLIB_TARGET}
+    ${BLOATY_ZSTD_TARGET}
+    absl::demangle_internal
+    absl::str_format
+    Threads::Threads
 )
-
-target_link_libraries(libbloaty ${LIBBLOATY_DEPS})
+if(BLOATY_ENABLE_RE2)
+  target_link_libraries(libbloaty PUBLIC ${BLOATY_RE2_TARGET})
+endif()
 bloaty_apply_flags(libbloaty)
 
 if(BLOATY_LIB_FUZZING_ENGINE)
   message(STATUS "BLOATY_LIB_FUZZING_ENGINE set, building fuzz_target instead of bloaty")
   add_executable(fuzz_target tests/fuzz_target.cc)
-  target_link_libraries(fuzz_target ${LIBBLOATY_LIBS} ${BLOATY_LIB_FUZZING_ENGINE})
+  target_link_libraries(fuzz_target PRIVATE libbloaty ${BLOATY_LIB_FUZZING_ENGINE})
   bloaty_apply_flags(fuzz_target)
 else()
   add_executable(bloaty src/main.cc)
-  target_link_libraries(bloaty ${LIBBLOATY_LIBS})
+  target_link_libraries(bloaty PRIVATE libbloaty)
   bloaty_apply_flags(bloaty)
 
   set_property(TARGET bloaty PROPERTY FOLDER "bloaty")
@@ -500,7 +554,6 @@ else()
       set(BUILD_GMOCK OFF CACHE BOOL "Build googlemock" FORCE)
       init_submodule(third_party/googletest)
       add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
-      include_directories(third_party/googletest/googletest/include)
 
       set(TEST_TARGETS
           bloaty_test
@@ -511,13 +564,13 @@ else()
 
       foreach(target ${TEST_TARGETS})
         add_executable(${target} tests/${target}.cc)
-        target_link_libraries(${target} ${LIBBLOATY_LIBS} gtest_main)
+        target_link_libraries(${target} PRIVATE libbloaty gtest_main)
         bloaty_apply_flags(${target})
         set_property(TARGET ${target} PROPERTY FOLDER "tests")
       endforeach(target)
 
       add_executable(fuzz_test tests/fuzz_target.cc tests/fuzz_driver.cc)
-      target_link_libraries(fuzz_test ${LIBBLOATY_LIBS})
+      target_link_libraries(fuzz_test PRIVATE libbloaty)
       bloaty_apply_flags(fuzz_test)
       set_property(TARGET fuzz_test PROPERTY FOLDER "tests")
 
