@@ -76,13 +76,14 @@ class CapstoneInsn {
 
 }  // anonymous namespace
 
-bool CanDisassembleFindReferences(cs_arch arch) {
-  // x86 only for now.
-  return arch == CS_ARCH_X86;
+bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode) {
+  // Only RIP-relative addressing is inspected; 32-bit x86 has no EIP-relative
+  // addressing mode.
+  return arch == CS_ARCH_X86 && mode == CS_MODE_64;
 }
 
 void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink) {
-  if (!CanDisassembleFindReferences(info.arch)) {
+  if (!CanDisassembleFindReferences(info.arch, info.mode)) {
     return;
   }
 

@@ -912,7 +912,7 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
   DisassemblyInfo* infop = &info;
   bool can_disassemble = disassemble &&
                          ReadElfArchMode(file, &info.arch, &info.mode) &&
-                         CanDisassembleFindReferences(info.arch);
+                         CanDisassembleFindReferences(info.arch, info.mode);
   // Avoid rescanning the full symbol table when reference discovery is
   // unavailable for this architecture.
   if (disassemble && !table && !can_disassemble) {
