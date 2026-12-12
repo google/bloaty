@@ -407,7 +407,7 @@ struct DisassemblyInfo {
 };
 
 std::string DisassembleFunction(const DisassemblyInfo& info);
-bool CanDisassembleFindReferences(cs_arch arch);
+bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode);
 void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink);
 
 // Top-level API ///////////////////////////////////////////////////////////////

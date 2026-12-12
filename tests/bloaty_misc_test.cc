@@ -644,3 +644,10 @@ TEST(LineInfoReaderTest, UnknownExtendedOpcodeSkipLengthAndZeroLength) {
     EXPECT_THROW(reader.ReadLineInfo(), bloaty::Error);
   }
 }
+
+TEST(DisassembleTest, ReferenceScanRequiresX86_64) {
+  EXPECT_TRUE(bloaty::CanDisassembleFindReferences(CS_ARCH_X86, CS_MODE_64));
+  EXPECT_FALSE(bloaty::CanDisassembleFindReferences(CS_ARCH_X86, CS_MODE_32));
+  EXPECT_FALSE(bloaty::CanDisassembleFindReferences(CS_ARCH_ARM64,
+                                                    CS_MODE_LITTLE_ENDIAN));
+}
