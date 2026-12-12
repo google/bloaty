@@ -8,7 +8,7 @@
 # RUN: %bloaty %t.1.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=MAIN
 # RUN: %yaml2obj %s --docnum=2 -o %t.2.o
 # RUN: %bloaty %t.2.o -d inlines --domain=vm | %FileCheck %s --check-prefix=HDR
-# RUN: mkdir -p %/t.split
+# RUN: rm -rf %/t.split && mkdir -p %/t.split
 # RUN: cat %s | sed "s|__PWD__|%/t.split|" | %yaml2obj --docnum=3 -o %t.skel.o
 # RUN: %yaml2obj %s --docnum=4 -o %/t.split/unit.dwo
 # RUN: %bloaty %t.skel.o -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=SPLIT
