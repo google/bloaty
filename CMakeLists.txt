@@ -440,8 +440,11 @@ endif()
 bloaty_apply_flags(bloaty_proto)
 set_property(TARGET bloaty_proto PROPERTY FOLDER "bloaty")
 
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty_package.bloaty
-     DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty_package.bloaty"
+  "${CMAKE_CURRENT_BINARY_DIR}/bloaty_package.bloaty"
+  COPYONLY
+)
 
 add_library(libbloaty STATIC
     src/bloaty.cc
@@ -526,7 +529,7 @@ else()
     )
   endif()
 
-  if (IS_DIRECTORY "${PROJECT_SOURCE_DIR}/tests")
+  if(BUILD_TESTING AND IS_DIRECTORY "${PROJECT_SOURCE_DIR}/tests")
     enable_testing()
 
     find_package(Python COMPONENTS Interpreter)
@@ -534,60 +537,64 @@ else()
     find_program(FILECHECK_EXECUTABLE FileCheck)
     find_program(YAML2OBJ_EXECUTABLE yaml2obj)
     if(Python_FOUND AND LIT_EXECUTABLE AND FILECHECK_EXECUTABLE AND YAML2OBJ_EXECUTABLE)
-      set(BLOATY_SRC_DIR ${PROJECT_SOURCE_DIR})
-      set(BLOATY_OBJ_DIR ${PROJECT_BINARY_DIR})
+      set(BLOATY_SRC_DIR "${PROJECT_SOURCE_DIR}")
+      set(BLOATY_OBJ_DIR "${PROJECT_BINARY_DIR}")
       configure_file(tests/lit.site.cfg.in tests/lit.site.cfg @ONLY)
 
       add_custom_target(check-bloaty
-        COMMAND ${Python_EXECUTABLE} ${LIT_EXECUTABLE} -sv ${PROJECT_BINARY_DIR}/tests --param bloaty=$<TARGET_FILE:bloaty>
+        COMMAND "${Python_EXECUTABLE}" "${LIT_EXECUTABLE}" -sv
+                "${PROJECT_BINARY_DIR}/tests"
+                "--param" "bloaty=$<TARGET_FILE:bloaty>"
         DEPENDS
           bloaty
-          ${CMAKE_CURRENT_SOURCE_DIR}/tests/lit.cfg
-          ${CMAKE_CURRENT_BINARY_DIR}/tests/lit.site.cfg
+          "${CMAKE_CURRENT_SOURCE_DIR}/tests/lit.cfg"
+          "${CMAKE_CURRENT_BINARY_DIR}/tests/lit.site.cfg"
         COMMENT "Running bloaty tests..."
-        USES_TERMINAL)
+        VERBATIM)
       set_property(TARGET check-bloaty PROPERTY FOLDER "tests")
     endif()
 
-    if(BUILD_TESTING)
-      set(INSTALL_GTEST OFF)
-      set(BUILD_GMOCK OFF CACHE BOOL "Build googlemock" FORCE)
-      init_submodule(third_party/googletest)
-      add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
+    set(INSTALL_GTEST OFF)
+    set(BUILD_GMOCK OFF CACHE BOOL "Build googlemock" FORCE)
+    init_submodule(third_party/googletest)
+    add_subdirectory(third_party/googletest EXCLUDE_FROM_ALL)
 
-      set(TEST_TARGETS
-          bloaty_test
-          bloaty_test_pe
-          bloaty_misc_test
-          range_map_test
-          )
+    set(TEST_TARGETS
+        bloaty_test
+        bloaty_test_pe
+        bloaty_misc_test
+        range_map_test
+    )
 
-      foreach(target ${TEST_TARGETS})
-        add_executable(${target} tests/${target}.cc)
-        target_link_libraries(${target} PRIVATE libbloaty gtest_main)
-        bloaty_apply_flags(${target})
-        set_property(TARGET ${target} PROPERTY FOLDER "tests")
-      endforeach(target)
+    foreach(target ${TEST_TARGETS})
+      add_executable(${target} tests/${target}.cc)
+      target_link_libraries(${target} PRIVATE libbloaty gtest_main)
+      bloaty_apply_flags(${target})
+      set_property(TARGET ${target} PROPERTY FOLDER "tests")
+    endforeach()
 
-      add_executable(fuzz_test tests/fuzz_target.cc tests/fuzz_driver.cc)
-      target_link_libraries(fuzz_test PRIVATE libbloaty)
-      bloaty_apply_flags(fuzz_test)
-      set_property(TARGET fuzz_test PROPERTY FOLDER "tests")
+    add_executable(fuzz_test tests/fuzz_target.cc tests/fuzz_driver.cc)
+    target_link_libraries(fuzz_test PRIVATE libbloaty)
+    bloaty_apply_flags(fuzz_test)
+    set_property(TARGET fuzz_test PROPERTY FOLDER "tests")
 
-      foreach(testlib gtest gtest_main)
-        set_property(TARGET ${testlib} PROPERTY FOLDER "tests/libs")
-      endforeach(testlib)
+    foreach(testlib gtest gtest_main)
+      set_property(TARGET ${testlib} PROPERTY FOLDER "tests/libs")
+    endforeach()
 
-      file(GLOB fuzz_corpus tests/testdata/fuzz_corpus/*)
-
-      add_test(NAME range_map_test COMMAND range_map_test)
-      add_test(NAME bloaty_test_x86-64 COMMAND bloaty_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/linux-x86_64)
-      add_test(NAME bloaty_test_x86 COMMAND bloaty_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/linux-x86)
-      add_test(NAME bloaty_test_pe_x64 COMMAND bloaty_test_pe WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/PE/x64)
-      add_test(NAME bloaty_test_pe_x86 COMMAND bloaty_test_pe WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/PE/x86)
-      add_test(NAME bloaty_misc_test COMMAND bloaty_misc_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/misc)
-      add_test(NAME fuzz_test COMMAND fuzz_test ${fuzz_corpus} WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/fuzz_corpus)
-    endif()
+    add_test(NAME range_map_test COMMAND range_map_test)
+    add_test(NAME bloaty_test_x86-64 COMMAND bloaty_test
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/linux-x86_64")
+    add_test(NAME bloaty_test_x86 COMMAND bloaty_test
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/linux-x86")
+    add_test(NAME bloaty_test_pe_x64 COMMAND bloaty_test_pe
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/PE/x64")
+    add_test(NAME bloaty_test_pe_x86 COMMAND bloaty_test_pe
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/PE/x86")
+    add_test(NAME bloaty_misc_test COMMAND bloaty_misc_test
+             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/misc")
+    add_test(NAME fuzz_test COMMAND fuzz_test
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/testdata/fuzz_corpus")
   endif()
 
   if(BLOATY_ENABLE_CMAKETARGETS)
