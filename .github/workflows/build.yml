@@ -78,15 +78,58 @@ jobs:
     needs: llvm-tools
     runs-on: windows-2022
 
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}/bloaty
+      CCACHE_NOHASHDIR: "1"
+
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: "Win32", artifact_key: "win32" }
+          - { arch: "x86", artifact_key: "win32" }
           - { arch: "x64", artifact_key: "win64" }
-          # - { arch: "ARM64 "}
 
     steps:
+      - name: Set up MSVC environment
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'Visual Studio with C++ tools not found' }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvarsall.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvarsall.bat not found at $vcvars" }
+
+          $before = @{}
+          foreach ($item in Get-ChildItem Env:) { $before[$item.Name] = $item.Value }
+
+          $envFile = [System.IO.Path]::GetTempFileName()
+          try {
+            $output = cmd.exe /s /c "call `"$vcvars`" $env:ARCH && set > `"$envFile`""
+            if ($LASTEXITCODE -ne 0 -or ($output | Where-Object { $_ -match '^\[ERROR' })) {
+              $output | Write-Host
+              throw "vcvarsall.bat $env:ARCH failed (exit $LASTEXITCODE)"
+            }
+            foreach ($line in Get-Content $envFile) {
+              $idx = $line.IndexOf('=')
+              if ($idx -le 0) { continue }
+              $key = $line.Substring(0, $idx)
+              $val = $line.Substring($idx + 1)
+              if ($before[$key] -ceq $val) { continue }
+              Add-Content -Path $env:GITHUB_ENV -Value "$key=$val"
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $envFile
+          }
+
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+
+      - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        with:
+          key: ${{ matrix.artifact_key }}-${{ runner.arch }}
+          max-size: 1GB
+
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/llvm-tools
@@ -101,23 +144,34 @@ jobs:
       - name: configure
         run: >
           cmake -B build/bloaty
+          -G Ninja
           -D CMAKE_BUILD_TYPE=Debug
-          -G "Visual Studio 17 2022"
-          -A ${{ matrix.arch }}
+          -D CMAKE_C_COMPILER=cl
+          -D CMAKE_CXX_COMPILER=cl
+          -D CMAKE_C_COMPILER_LAUNCHER=ccache
+          -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+          -D "CMAKE_C_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
+          -D "CMAKE_CXX_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
+          -D protobuf_ALLOW_CCACHE=ON
           -S "$env:GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/bin/FileCheck.exe"
           -D "YAML2OBJ_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj.exe"
           -D "LIT_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
       - name: build
-        run: cmake --build build/bloaty --config Debug
+        run: cmake --build build/bloaty
       - name: test
         run: |
-          cmake --build build/bloaty --config Debug --target RUN_TESTS
-          cmake --build build/bloaty --config Debug --target check-bloaty
+          ctest --test-dir build/bloaty --parallel --output-on-failure
+          cmake --build build/bloaty --target check-bloaty
 
   macOS:
     needs: llvm-tools
     runs-on: macos-latest
+
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}/bloaty
+      CCACHE_NOHASHDIR: "1"
 
     strategy:
       fail-fast: false
@@ -129,6 +183,17 @@ jobs:
     steps:
       - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
+      - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        with:
+          key: ${{ matrix.artifact_key }}-${{ runner.arch }}
+          max-size: 1GB
+
+      - name: Configure ccache for Clang modules
+        if: matrix.artifact_key == 'macos-modules'
+        run: |
+          echo "CCACHE_SLOPPINESS=modules" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/llvm-tools
@@ -141,29 +206,39 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: configure
+        env:
+          MATRIX_CFLAGS: ${{ matrix.cflags }}
+          MATRIX_CXXFLAGS: ${{ matrix.cxxflags }}
         run: >
           cmake -B build/bloaty
-          -D CMAKE_BUILD_TYPE=Debug
-          -D CMAKE_C_FLAGS=${{ matrix.cflags }}
-          -D CMAKE_CXX_FLAGS=${{ matrix.cxxflags }}
           -G Ninja
-          -S "$GITHUB_WORKSPACE/bloaty"
+          -D CMAKE_BUILD_TYPE=Debug
+          -D "CMAKE_C_FLAGS=${MATRIX_CFLAGS}"
+          -D "CMAKE_CXX_FLAGS=${MATRIX_CXXFLAGS}"
+          -D CMAKE_C_COMPILER_LAUNCHER=ccache
+          -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
           -D BLOATY_PREFER_SYSTEM_CAPSTONE=NO
+          -S "$GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
           -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
           -D "LIT_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
       - name: build
-        run: cmake --build build/bloaty --config Debug
+        run: cmake --build build/bloaty
       - name: test
         run: |
-          cmake --build build/bloaty --config Debug --target test
-          cmake --build build/bloaty --config Debug --target check-bloaty
+          ctest --test-dir build/bloaty --parallel --output-on-failure
+          cmake --build build/bloaty --target check-bloaty
 
   ubuntu:
     needs: llvm-tools
     runs-on: ubuntu-latest
 
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}/bloaty
+      CCACHE_NOHASHDIR: "1"
+
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { CC: gcc, CXX: g++, artifact_key: "linux-gcc" }
@@ -172,6 +247,11 @@ jobs:
     steps:
       - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
+      - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        with:
+          key: ${{ matrix.artifact_key }}-${{ runner.arch }}
+          max-size: 1GB
+
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/llvm-tools
@@ -184,27 +264,33 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - name: configure
+        env:
+          CC: ${{ matrix.CC }}
+          CXX: ${{ matrix.CXX }}
         run: >
           cmake -B build/bloaty
-          -D CMAKE_BUILD_TYPE=Debug
           -G Ninja
+          -D CMAKE_BUILD_TYPE=Debug
+          -D CMAKE_C_COMPILER_LAUNCHER=ccache
+          -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
           -S "$GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
           -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
           -D "LIT_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
-        env:
-          CC: ${{ matrix.CC }}
-          CXX: ${{ matrix.CXX }}
       - name: build
-        run: cmake --build build/bloaty --config Debug
+        run: cmake --build build/bloaty
       - name: test
         run: |
-          cmake --build build/bloaty --config Debug --target test
-          cmake --build build/bloaty --config Debug --target check-bloaty
+          ctest --test-dir build/bloaty --parallel --output-on-failure
+          cmake --build build/bloaty --target check-bloaty
 
   cmake4-bundled-deps:
     name: CMake 4 with bundled deps (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+
+    env:
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "1"
 
     strategy:
       fail-fast: false
@@ -221,22 +307,56 @@ jobs:
         with:
           python-version: '3.x'
 
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+        if: runner.os == 'Linux'
+
+      - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        if: runner.os == 'Linux'
+        with:
+          key: cmake4-ubuntu-${{ runner.arch }}
+          max-size: 1GB
+
       - name: Install CMake 4
         run: python -m pip install "cmake>=4,<5"
 
       - name: Show CMake version
         run: cmake --version
 
-      - name: Configure
+      - name: Configure (Ubuntu)
+        if: runner.os == 'Linux'
         run: >
           cmake -B build
+          -G Ninja
           -D CMAKE_BUILD_TYPE=Debug
-          -D BLOATY_PREFER_SYSTEM_ZLIB=NO
-          -D BLOATY_PREFER_SYSTEM_ABSL=NO
+          -D CMAKE_C_COMPILER_LAUNCHER=ccache
+          -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -D CMAKE_ASM_COMPILER_LAUNCHER=ccache
+          -D BLOATY_PREFER_SYSTEM_ABSL=OFF
+          -D BLOATY_PREFER_SYSTEM_CAPSTONE=OFF
+          -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D BLOATY_PREFER_SYSTEM_RE2=OFF
+          -D BLOATY_PREFER_SYSTEM_ZLIB=OFF
+          -D BLOATY_PREFER_SYSTEM_ZSTD=OFF
+          -D CMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CFLAGS: /MP
+          CXXFLAGS: /MP
+        run: >
+          cmake -B build
+          -G "Visual Studio 17 2022"
+          -D BLOATY_PREFER_SYSTEM_ABSL=OFF
+          -D BLOATY_PREFER_SYSTEM_CAPSTONE=OFF
+          -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D BLOATY_PREFER_SYSTEM_RE2=OFF
+          -D BLOATY_PREFER_SYSTEM_ZLIB=OFF
+          -D BLOATY_PREFER_SYSTEM_ZSTD=OFF
           -D CMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 
       - name: Build
         run: cmake --build build --config Debug --parallel 4
 
       - name: Test
-        run: ctest --test-dir build -C Debug --output-on-failure
+        run: ctest --test-dir build -C Debug --parallel --output-on-failure
