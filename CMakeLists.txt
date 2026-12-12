@@ -1,12 +1,17 @@
-cmake_minimum_required(VERSION 3.5)
-cmake_policy(SET CMP0048 NEW)
-if(POLICY CMP0091)
-  cmake_policy(SET CMP0091 NEW)
+cmake_minimum_required(VERSION 3.22)
+if(POLICY CMP0141)
+  cmake_policy(SET CMP0141 NEW)
 endif()
-project (Bloaty VERSION 1.1)
-include(CTest)
+if(POLICY CMP0147)
+  cmake_policy(SET CMP0147 NEW)
+endif()
+project(Bloaty VERSION 1.1)
 include(GNUInstallDirs)
+option(BUILD_TESTING "Build the testing tree." ON)
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)  # Group projects in visual studio
 
 # Options we define for users.
@@ -77,12 +82,17 @@ else()
   MESSAGE(STATUS "System absl not found, using bundled version")
 endif()
 
-# Set default build type.
-if(NOT CMAKE_BUILD_TYPE)
+# Set default build type for single-config generators.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   message(STATUS "Setting build type to 'RelWithDebInfo' as none was specified.")
   set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING
       "Choose the type of build, options are: Debug Release RelWithDebInfo MinSizeRel."
       FORCE)
+endif()
+
+# Set MSVC runtime before adding third-party libraries.
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
 # Helper function for checking out Git submodules.
@@ -98,12 +108,12 @@ endfunction()
 
 if(NOT absl_FOUND)
   init_submodule(third_party/abseil-cpp)
-  set(BLOATY_BUILD_TESTING_SAVE "${BUILD_TESTING}")
   set(BUILD_TESTING OFF)
+  set(ABSL_BUILD_TESTING OFF)
   set(ABSL_MSVC_STATIC_RUNTIME ON)
   set(ABSL_ENABLE_INSTALL OFF)
   add_subdirectory(third_party/abseil-cpp EXCLUDE_FROM_ALL)
-  set(BUILD_TESTING "${BLOATY_BUILD_TESTING_SAVE}")
+  unset(BUILD_TESTING)
 endif()
 
 if(BLOATY_ENABLE_RE2)
@@ -111,25 +121,6 @@ if(BLOATY_ENABLE_RE2)
 endif()
 
 include(CheckCXXCompilerFlag)
-
-# Set MSVC runtime before including thirdparty libraries
-if(MSVC)
-  if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.15)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded$<$<CONFIG:Debug>:Debug>)
-  else()
-    # Link also the runtime library statically so that MSVCR*.DLL is not required at runtime.
-    # https://msdn.microsoft.com/en-us/library/2kzt1wy3.aspx
-    # This is achieved by replacing msvc option /MD with /MT and /MDd with /MTd
-    # http://www.cmake.org/Wiki/CMake_FAQ#How_can_I_build_my_MSVC_application_with_a_static_runtime.3F
-    foreach(flag_var
-        CMAKE_CXX_FLAGS CMAKE_CXX_FLAGS_DEBUG CMAKE_CXX_FLAGS_RELEASE
-        CMAKE_CXX_FLAGS_MINSIZEREL CMAKE_CXX_FLAGS_RELWITHDEBINFO)
-      if (flag_var MATCHES "/MD")
-        string(REGEX REPLACE "/MD" "/MT" ${flag_var} "${${flag_var}}")
-      endif()
-    endforeach()
-  endif()
-endif()
 
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 find_package(Threads REQUIRED)
@@ -259,15 +250,6 @@ else()
   init_submodule(third_party/protobuf)
   add_subdirectory(third_party/protobuf EXCLUDE_FROM_ALL)
   include_directories(SYSTEM third_party/protobuf/src)
-
-  # Work around MSVC internal compiler error with C++17 in protobuf's descriptor_visitor.h
-  # Set C++20 for protobuf targets only
-  if(MSVC)
-    set_property(TARGET libprotobuf PROPERTY CXX_STANDARD 20)
-    set_property(TARGET libprotobuf-lite PROPERTY CXX_STANDARD 20)
-    set_property(TARGET libprotoc PROPERTY CXX_STANDARD 20)
-    set_property(TARGET protoc PROPERTY CXX_STANDARD 20)
-  endif()
 
   # Work around gcc warning in protobuf's message_lite.cc
   # See https://github.com/protocolbuffers/protobuf/issues/6419
