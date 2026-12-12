@@ -573,7 +573,6 @@ else()
         bloaty_test
         bloaty_test_pe
         bloaty_misc_test
-        range_map_test
     )
 
     foreach(target ${TEST_TARGETS})
@@ -582,6 +581,12 @@ else()
       bloaty_apply_flags(${target})
       set_property(TARGET ${target} PROPERTY FOLDER "tests")
     endforeach()
+
+    add_executable(range_map_test tests/range_map_test.cc src/range_map.cc)
+    target_include_directories(range_map_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(range_map_test PRIVATE absl::strings gtest_main)
+    bloaty_apply_flags(range_map_test)
+    set_property(TARGET range_map_test PROPERTY FOLDER "tests")
 
     add_executable(fuzz_test tests/fuzz_target.cc tests/fuzz_driver.cc)
     target_link_libraries(fuzz_test PRIVATE libbloaty)
