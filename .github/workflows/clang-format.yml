@@ -16,6 +16,10 @@ on:
       - '**.h'
       - '!third_party/**'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
@@ -23,24 +27,38 @@ jobs:
   clang-format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch origin/main
-        run: git fetch origin main
-
       - name: Check formatting of changed files
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
-          CHANGED=$(git diff --diff-filter=d --name-only FETCH_HEAD -- '*.cc' '*.h' ':!third_party/')
+          clang-format-21 --version
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            RANGE="origin/${BASE_REF}...HEAD"
+          elif [ -n "$BEFORE_SHA" ] \
+            && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+            && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            RANGE="${BEFORE_SHA}..HEAD"
+          else
+            RANGE="HEAD^..HEAD"
+          fi
+
+          CHANGED=$(git diff --diff-filter=d --name-only "$RANGE" -- '*.cc' '*.h' ':!third_party/')
 
           UNFORMATTED=
           for file in $CHANGED; do
-            clang-format --style=Google --dry-run --Werror "$file" \
+            clang-format-21 --style=Google --dry-run --Werror "$file" \
               || UNFORMATTED="$UNFORMATTED $file"
           done
 
           if [ -n "$UNFORMATTED" ]; then
-            echo "::error::Fix with: clang-format -i --style=Google$UNFORMATTED"
+            echo "::error::Fix with: clang-format-21 -i --style=Google$UNFORMATTED"
             exit 1
           fi
