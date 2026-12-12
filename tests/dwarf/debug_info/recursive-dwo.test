@@ -1,7 +1,7 @@
 # Tests that we handle recursive DWO references gracefully without crashing.
 # This reproduces a case where a .dwo file contains a DW_AT_GNU_dwo_name attribute pointing to itself.
 
-# RUN: mkdir -p %t.dir
+# RUN: rm -rf %t.dir && mkdir -p %t.dir
 # RUN: %yaml2obj %s --docnum=1 -o %t.dir/skeleton.o
 # RUN: %yaml2obj %s --docnum=2 -o %t.dir/recursive.dwo
 

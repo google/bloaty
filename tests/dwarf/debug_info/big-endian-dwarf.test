@@ -12,7 +12,7 @@
 # RUN: %yaml2obj %s --docnum=2 -o %t.mips64
 # RUN: %bloaty %t.mips64 -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS64_CU
 # RUN: %bloaty %t.mips64 -d inlines --raw-map --domain=vm | %FileCheck %s --check-prefix=MIPS64_INLINES
-# RUN: mkdir -p %/t.split
+# RUN: rm -rf %/t.split && mkdir -p %/t.split
 # RUN: cat %s | sed "s|__PWD__|%/t.split|" | %yaml2obj --docnum=3 -o %t.skel
 # RUN: %yaml2obj %s --docnum=4 -o %/t.split/be_unit.dwo
 # RUN: %bloaty %t.skel -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=SPLIT_CU
