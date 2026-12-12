@@ -12,8 +12,70 @@ on:
 permissions:
   contents: read
 
+env:
+  LLVM_REF: llvmorg-22.1.8
+
 jobs:
+  llvm-tools:
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-latest, ubuntu-latest]
+
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm-cache
+        with:
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          repository: llvm/llvm-project
+          ref: ${{ env.LLVM_REF }}
+          path: llvm-project
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+
+      - name: Configure LLVM (Unix)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: cmake -B build/llvm-project -G Ninja -D CMAKE_BUILD_TYPE=Release -S llvm-project/llvm
+
+      - name: Configure LLVM (Windows)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        run: cmake -B build/llvm-project -G "Visual Studio 17 2022" -D CMAKE_BUILD_TYPE=Release -S llvm-project/llvm
+
+      - name: Build LLVM tools (Unix)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: cmake --build build/llvm-project --target FileCheck yaml2obj
+
+      - name: Build LLVM tools (Windows)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        run: cmake --build build/llvm-project --config Release --parallel --target FileCheck yaml2obj
+
+      - name: Stage LLVM tools (Unix)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        run: |
+          mkdir -p llvm-tools/bin
+          cp build/llvm-project/bin/FileCheck build/llvm-project/bin/yaml2obj llvm-tools/bin/
+          cp -R llvm-project/llvm/utils/lit llvm-tools/lit
+
+      - name: Stage LLVM tools (Windows)
+        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path llvm-tools/bin | Out-Null
+          Copy-Item build/llvm-project/Release/bin/FileCheck.exe, build/llvm-project/Release/bin/yaml2obj.exe -Destination llvm-tools/bin/
+          Copy-Item -Recurse llvm-project/llvm/utils/lit -Destination llvm-tools/lit
+
   windows:
+    needs: llvm-tools
     runs-on: windows-2022
 
     strategy:
@@ -25,40 +87,27 @@ jobs:
           # - { arch: "ARM64 "}
 
     steps:
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          repository: llvm/llvm-project
-          ref: llvmorg-22.1.8
-          path: llvm-project
-          fetch-depth: 1
-      - name: Get LLVM Revision
-        id: llvm-revision
-        run: |
-          echo "revision=$(git -C ${{ github.workspace }}/llvm-project rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: llvm-build
-        with:
-          path: ${{ github.workspace }}/build/llvm-project
-          key: ${{ runner.os }}-${{ matrix.arch }}-${{ steps.llvm-revision.outputs.revision }}
-      - name: configure LLVM
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: cmake -B ${{ github.workspace }}/build/llvm-project -D CMAKE_BUILD_TYPE=Release -G "Visual Studio 17 2022" -S ${{ github.workspace }}/llvm-project/llvm
-      - name: build LLVM tools
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: |
-          cmake --build ${{ github.workspace }}/build/llvm-project --config Release --target FileCheck
-          cmake --build ${{ github.workspace }}/build/llvm-project --config Release --target yaml2obj
-      - name: Upload LLVM tools as an artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: llvm-tools-${{ matrix.artifact_key }}
-          path: ./build/llvm-project/Release/bin
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
+          fail-on-cache-miss: true
 
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: bloaty
+          submodules: recursive
+          persist-credentials: false
       - name: configure
-        run: cmake -B build/bloaty -D CMAKE_BUILD_TYPE=Debug -G "Visual Studio 17 2022" -A ${{ matrix.arch }} -S ${{ github.workspace }}/bloaty -D FILECHECK_EXECUTABLE=${{ github.workspace }}/build/llvm-project/Release/bin/FileCheck.exe -D YAML2OBJ_EXECUTABLE=${{ github.workspace }}/build/llvm-project/Release/bin/yaml2obj.exe -D LIT_EXECUTABLE=${{ github.workspace }}/llvm-project/llvm/utils/lit/lit.py
+        run: >
+          cmake -B build/bloaty
+          -D CMAKE_BUILD_TYPE=Debug
+          -G "Visual Studio 17 2022"
+          -A ${{ matrix.arch }}
+          -S "$env:GITHUB_WORKSPACE/bloaty"
+          -D "FILECHECK_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/bin/FileCheck.exe"
+          -D "YAML2OBJ_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj.exe"
+          -D "LIT_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
       - name: build
         run: cmake --build build/bloaty --config Debug
       - name: test
@@ -67,6 +116,7 @@ jobs:
           cmake --build build/bloaty --config Debug --target check-bloaty
 
   macOS:
+    needs: llvm-tools
     runs-on: macos-latest
 
     strategy:
@@ -77,42 +127,31 @@ jobs:
           - { cflags: "-fmodules", cxxflags: "-fmodules", artifact_key: "macos-modules" }
 
     steps:
-      - uses: seanmiddleditch/gha-setup-ninja@7e868db0f3406270dd46e1dac26c65f621456723 # master
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          repository: llvm/llvm-project
-          ref: llvmorg-22.1.8
-          path: llvm-project
-          fetch-depth: 1
-      - name: Get LLVM Revision
-        id: llvm-revision
-        run: |
-          echo "revision=$(git -C ${{ github.workspace }}/llvm-project rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: llvm-build
-        with:
-          path: ${{ github.workspace }}/build/llvm-project
-          key: ${{ runner.os }}-${{ steps.llvm-revision.outputs.revision }}
-      - name: configure LLVM
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: cmake -B ${{ github.workspace }}/build/llvm-project -D CMAKE_BUILD_TYPE=Release -G Ninja -S ${{ github.workspace }}/llvm-project/llvm
-      - name: build LLVM tools
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: |
-          cmake --build ${{ github.workspace }}/build/llvm-project --target FileCheck
-          cmake --build ${{ github.workspace }}/build/llvm-project --target yaml2obj
-      - name: Upload LLVM tools as an artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: llvm-tools-${{ matrix.artifact_key }}
-          path: ./build/llvm-project/bin
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
+          fail-on-cache-miss: true
 
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/bloaty
+          path: bloaty
+          submodules: recursive
+          persist-credentials: false
       - name: configure
-        run: cmake -B build/bloaty -D CMAKE_BUILD_TYPE=Debug -D CMAKE_C_FLAGS=${{ matrix.cflags }} -D CMAKE_CXX_FLAGS=${{ matrix.cxxflags }} -G Ninja -S ${{ github.workspace }}/bloaty -D BLOATY_PREFER_SYSTEM_CAPSTONE=NO -D FILECHECK_EXECUTABLE=${{ github.workspace }}/build/llvm-project/bin/FileCheck -D YAML2OBJ_EXECUTABLE=${{ github.workspace }}/build/llvm-project/bin/yaml2obj -D LIT_EXECUTABLE=${{ github.workspace }}/llvm-project/llvm/utils/lit/lit.py
+        run: >
+          cmake -B build/bloaty
+          -D CMAKE_BUILD_TYPE=Debug
+          -D CMAKE_C_FLAGS=${{ matrix.cflags }}
+          -D CMAKE_CXX_FLAGS=${{ matrix.cxxflags }}
+          -G Ninja
+          -S "$GITHUB_WORKSPACE/bloaty"
+          -D BLOATY_PREFER_SYSTEM_CAPSTONE=NO
+          -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
+          -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
+          -D "LIT_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
       - name: build
         run: cmake --build build/bloaty --config Debug
       - name: test
@@ -121,6 +160,7 @@ jobs:
           cmake --build build/bloaty --config Debug --target check-bloaty
 
   ubuntu:
+    needs: llvm-tools
     runs-on: ubuntu-latest
 
     strategy:
@@ -130,42 +170,28 @@ jobs:
           - { CC: clang, CXX: clang++, artifact_key: "linux-clang" }
 
     steps:
-      - uses: seanmiddleditch/gha-setup-ninja@7e868db0f3406270dd46e1dac26c65f621456723 # master
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          repository: llvm/llvm-project
-          ref: llvmorg-22.1.8
-          path: llvm-project
-          fetch-depth: 1
-      - name: Get LLVM Revision
-        id: llvm-revision
-        run: |
-          echo "revision=$(git -C ${{ github.workspace }}/llvm-project rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        id: llvm-build
-        with:
-          path: ${{ github.workspace }}/build/llvm-project
-          key: ${{ runner.os }}-${{ steps.llvm-revision.outputs.revision }}
-      - name: configure LLVM
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: cmake -B ${{ github.workspace }}/build/llvm-project -D CMAKE_BUILD_TYPE=Release -G Ninja -S ${{ github.workspace }}/llvm-project/llvm
-      - name: build LLVM tools
-        if: steps.llvm-build.outputs.cache-hit != 'true'
-        run: |
-          cmake --build ${{ github.workspace }}/build/llvm-project --target FileCheck
-          cmake --build ${{ github.workspace }}/build/llvm-project --target yaml2obj
-      - name: Upload LLVM tools as an artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: llvm-tools-${{ matrix.artifact_key }}
-          path: ./build/llvm-project/bin
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
+          fail-on-cache-miss: true
 
-      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e # v2.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/bloaty
+          path: bloaty
+          submodules: recursive
+          persist-credentials: false
       - name: configure
-        run: cmake -B build/bloaty -D CMAKE_BUILD_TYPE=Debug -G Ninja -S ${{ github.workspace }}/bloaty -D FILECHECK_EXECUTABLE=${{ github.workspace }}/build/llvm-project/bin/FileCheck -D YAML2OBJ_EXECUTABLE=${{ github.workspace }}/build/llvm-project/bin/yaml2obj -D LIT_EXECUTABLE=${{ github.workspace }}/llvm-project/llvm/utils/lit/lit.py
+        run: >
+          cmake -B build/bloaty
+          -D CMAKE_BUILD_TYPE=Debug
+          -G Ninja
+          -S "$GITHUB_WORKSPACE/bloaty"
+          -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
+          -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
+          -D "LIT_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/lit/lit.py"
         env:
           CC: ${{ matrix.CC }}
           CXX: ${{ matrix.CXX }}
@@ -186,11 +212,12 @@ jobs:
         os: [ubuntu-latest, windows-2022]
 
     steps:
-      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.x'
 
