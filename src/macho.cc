@@ -23,6 +23,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
+#include "dwarf/debug_info.h"
 #include "string.h"
 #include "third_party/darwin_xnu_macho/mach-o/fat.h"
 #include "third_party/darwin_xnu_macho/mach-o/loader.h"

@@ -36,11 +36,16 @@
 #include "absl/strings/strip.h"
 #include "bloaty.pb.h"
 #include "capstone/capstone.h"
-#include "dwarf/debug_info.h"
 #include "range_map.h"
 #include "re.h"
+#include "util.h"
 
 namespace bloaty {
+
+namespace dwarf {
+class CU;
+struct File;
+}  // namespace dwarf
 
 extern int verbose_level;
 

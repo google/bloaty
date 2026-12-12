@@ -14,9 +14,15 @@
 
 #include "range_map.h"
 
-#include "bloaty.h"
+#include <algorithm>
+#include <cinttypes>
+#include <cstdio>
+#include <iterator>
+#include <utility>
 
 namespace bloaty {
+
+extern int verbose_level;
 
 constexpr uint64_t RangeMap::kUnknownSize;
 

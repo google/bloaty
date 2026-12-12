@@ -12,12 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <tuple>
+#include "range_map.h"
 
-#include "bloaty.h"
+#include <cstdint>
+#include <string>
+#include <tuple>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 namespace bloaty {
+
+int verbose_level = 0;
 
 class RangeMapTest : public ::testing::Test {
  protected:
