@@ -32,14 +32,45 @@ env:
   LLVM_REF: llvmorg-22.1.8
 
 jobs:
-  llvm-tools:
-    runs-on: ${{ matrix.os }}
+  llvm-tools-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm-cache
+        with:
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
 
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, macos-latest, ubuntu-latest]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          repository: llvm/llvm-project
+          ref: ${{ env.LLVM_REF }}
+          path: llvm-project
+          fetch-depth: 1
+          persist-credentials: false
 
+      - name: Configure LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        env:
+          CFLAGS: /MP
+          CXXFLAGS: /MP
+        run: cmake -B build/llvm-project -G "Visual Studio 17 2022" -D "LLVM_TARGETS_TO_BUILD=" -S llvm-project/llvm
+
+      - name: Build LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: cmake --build build/llvm-project --config Release --parallel --target FileCheck yaml2obj
+
+      - name: Stage LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path llvm-tools/bin | Out-Null
+          Copy-Item build/llvm-project/Release/bin/FileCheck.exe, build/llvm-project/Release/bin/yaml2obj.exe -Destination llvm-tools/bin/
+          Copy-Item -Recurse llvm-project/llvm/utils/lit -Destination llvm-tools/lit
+
+  llvm-tools-macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: llvm-cache
@@ -57,41 +88,61 @@ jobs:
           persist-credentials: false
 
       - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
 
-      - name: Configure LLVM (Unix)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
-        run: cmake -B build/llvm-project -G Ninja -D CMAKE_BUILD_TYPE=Release -S llvm-project/llvm
+      - name: Configure LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: cmake -B build/llvm-project -G Ninja -D CMAKE_BUILD_TYPE=Release -D "LLVM_TARGETS_TO_BUILD=" -S llvm-project/llvm
 
-      - name: Configure LLVM (Windows)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
-        run: cmake -B build/llvm-project -G "Visual Studio 17 2022" -D CMAKE_BUILD_TYPE=Release -S llvm-project/llvm
-
-      - name: Build LLVM tools (Unix)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+      - name: Build LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         run: cmake --build build/llvm-project --target FileCheck yaml2obj
 
-      - name: Build LLVM tools (Windows)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
-        run: cmake --build build/llvm-project --config Release --parallel --target FileCheck yaml2obj
-
-      - name: Stage LLVM tools (Unix)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+      - name: Stage LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p llvm-tools/bin
           cp build/llvm-project/bin/FileCheck build/llvm-project/bin/yaml2obj llvm-tools/bin/
           cp -R llvm-project/llvm/utils/lit llvm-tools/lit
 
-      - name: Stage LLVM tools (Windows)
-        if: steps.llvm-cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
-        shell: pwsh
+  llvm-tools-ubuntu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: llvm-cache
+        with:
+          path: ${{ github.workspace }}/llvm-tools
+          key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          repository: llvm/llvm-project
+          ref: ${{ env.LLVM_REF }}
+          path: llvm-project
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+
+      - name: Configure LLVM
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: cmake -B build/llvm-project -G Ninja -D CMAKE_BUILD_TYPE=Release -D "LLVM_TARGETS_TO_BUILD=" -S llvm-project/llvm
+
+      - name: Build LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        run: cmake --build build/llvm-project --target FileCheck yaml2obj
+
+      - name: Stage LLVM tools
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
         run: |
-          New-Item -ItemType Directory -Force -Path llvm-tools/bin | Out-Null
-          Copy-Item build/llvm-project/Release/bin/FileCheck.exe, build/llvm-project/Release/bin/yaml2obj.exe -Destination llvm-tools/bin/
-          Copy-Item -Recurse llvm-project/llvm/utils/lit -Destination llvm-tools/lit
+          mkdir -p llvm-tools/bin
+          cp build/llvm-project/bin/FileCheck build/llvm-project/bin/yaml2obj llvm-tools/bin/
+          cp -R llvm-project/llvm/utils/lit llvm-tools/lit
 
   windows:
-    needs: llvm-tools
+    needs: llvm-tools-windows
     runs-on: windows-2022
 
     env:
@@ -102,7 +153,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: "x86", artifact_key: "win32" }
+          - { arch: "amd64_x86", artifact_key: "win32" }
           - { arch: "x64", artifact_key: "win64" }
 
     steps:
@@ -140,6 +191,30 @@ jobs:
           }
 
       - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
+
+      - name: Install ccache
+        shell: pwsh
+        env:
+          CCACHE_VERSION: "4.13.6"
+          CCACHE_SHA256: "3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command ccache -ErrorAction SilentlyContinue)) {
+            $url = "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/ccache-$env:CCACHE_VERSION-windows-x86_64.zip"
+            $zip = Join-Path $env:RUNNER_TEMP "ccache-$env:CCACHE_VERSION.zip"
+            $dest = Join-Path $env:RUNNER_TEMP "ccache-$env:CCACHE_VERSION"
+            Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 3
+            $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $env:CCACHE_SHA256) {
+              throw "ccache SHA-256 mismatch: expected $env:CCACHE_SHA256, got $hash"
+            }
+            if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+            Expand-Archive -Path $zip -DestinationPath $dest -Force
+            $exe = Get-ChildItem -Path $dest -Recurse -Filter ccache.exe | Select-Object -First 1
+            if (-not $exe) { throw "ccache.exe not found under $dest" }
+            Add-Content -Path $env:GITHUB_PATH -Value $exe.Directory.FullName
+            Remove-Item -Force $zip
+          }
 
       - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
         with:
@@ -182,7 +257,7 @@ jobs:
           cmake --build build/bloaty --target check-bloaty
 
   macOS:
-    needs: llvm-tools
+    needs: llvm-tools-macos
     runs-on: macos-latest
 
     env:
@@ -246,7 +321,7 @@ jobs:
           cmake --build build/bloaty --target check-bloaty
 
   ubuntu:
-    needs: llvm-tools
+    needs: llvm-tools-ubuntu
     runs-on: ubuntu-latest
 
     env:
