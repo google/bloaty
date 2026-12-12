@@ -26,7 +26,6 @@
 #include "absl/strings/str_split.h"
 #include "bloaty.h"
 #include "bloaty.pb.h"
-#include "gmock/gmock.h"
 #include "google/protobuf/text_format.h"
 #include "gtest/gtest.h"
 #include "strarr.h"
