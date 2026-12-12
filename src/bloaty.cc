@@ -2068,6 +2068,17 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
 void Bloaty::ScanAndRollupFiles(const std::vector<std::string>& filenames,
                                 std::vector<std::string>* build_ids,
                                 Rollup* rollup) const {
+  std::unique_ptr<ReImpl> regex = nullptr;
+  if (options_.has_source_filter()) {
+    regex = std::make_unique<ReImpl>(options_.source_filter());
+  }
+
+  if (filenames.size() == 1) {
+    rollup->SetFilterRegex(regex.get());
+    ScanAndRollupFile(filenames[0], rollup, build_ids);
+    return;
+  }
+
   int num_cpus = std::thread::hardware_concurrency();
   int num_threads = std::min(num_cpus, static_cast<int>(filenames.size()));
 
@@ -2079,11 +2090,6 @@ void Bloaty::ScanAndRollupFiles(const std::vector<std::string>& filenames,
   std::vector<PerThreadData> thread_data(num_threads);
   std::vector<std::thread> threads(num_threads);
   ThreadSafeIterIndex index(filenames.size());
-
-  std::unique_ptr<ReImpl> regex = nullptr;
-  if (options_.has_source_filter()) {
-    regex = std::make_unique<ReImpl>(options_.source_filter());
-  }
 
   for (int i = 0; i < num_threads; i++) {
     thread_data[i].rollup.SetFilterRegex(regex.get());
