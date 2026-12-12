@@ -16,9 +16,9 @@
 #define BLOATY_DWARF_ATTR_H_
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
-#include "absl/types/optional.h"
 #include "util.h"
 
 namespace bloaty {
@@ -45,11 +45,11 @@ class AttrValue {
   }
 
   // Attempts to coerce to uint, returning nullopt if this is not possible.
-  absl::optional<uint64_t> ToUint(const CU& cu) const;
+  std::optional<uint64_t> ToUint(const CU& cu) const;
 
   // Non-throwing variant of ToUint() for indirect address forms whose index
   // may be absent or out of bounds during header scanning.
-  absl::optional<uint64_t> TryToUint(const CU& cu) const;
+  std::optional<uint64_t> TryToUint(const CU& cu) const;
 
   // REQUIRES: IsUint() && form() != DW_FORM_implicit_const.
   uint64_t GetUint(const CU& cu) const;

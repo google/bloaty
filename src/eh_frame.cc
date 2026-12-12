@@ -15,6 +15,7 @@
 #include <string_view>
 
 #include "bloaty.h"
+#include "dwarf/debug_info.h"
 #include "dwarf/dwarf_util.h"
 #include "dwarf_constants.h"
 #include "util.h"

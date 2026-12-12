@@ -28,6 +28,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
+#include "dwarf/debug_info.h"
 #include "util.h"
 
 using std::string_view;

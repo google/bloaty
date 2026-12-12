@@ -499,7 +499,6 @@ target_link_libraries(libbloaty
     absl::config
     absl::core_headers
     absl::int128
-    absl::optional
     absl::strings
   PRIVATE
     bloaty_demangle
