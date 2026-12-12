@@ -178,6 +178,7 @@ if(UNIX OR MINGW)
     set(protobuf_INSTALL OFF CACHE BOOL "Install protobuf binaries and file" FORCE)
     set(protobuf_BUILD_TESTS OFF CACHE BOOL "enable tests for proto2" FORCE)
     set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "enable shared libs for proto2" FORCE)
+    set(protobuf_WITH_ZLIB OFF CACHE BOOL "Build protobuf with zlib support" FORCE)
     add_subdirectory(third_party/protobuf EXCLUDE_FROM_ALL)
     include_directories(SYSTEM third_party/protobuf/src)
 
@@ -253,6 +254,7 @@ else()
   set(protobuf_INSTALL OFF CACHE BOOL "Install protobuf binaries and file" FORCE)
   set(protobuf_BUILD_TESTS OFF CACHE BOOL "enable tests for proto2" FORCE)
   set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "enable shared libs for proto2" FORCE)
+  set(protobuf_WITH_ZLIB OFF CACHE BOOL "Build protobuf with zlib support" FORCE)
   init_submodule(third_party/protobuf)
   add_subdirectory(third_party/protobuf EXCLUDE_FROM_ALL)
   include_directories(SYSTEM third_party/protobuf/src)
@@ -463,7 +465,7 @@ if(UNIX OR MINGW)
   if(PROTOBUF_FOUND)
     list(APPEND LIBBLOATY_DEPS ${PROTOBUF_LIBRARIES})
   else()
-    list(APPEND LIBBLOATY_DEPS libprotoc)
+    list(APPEND LIBBLOATY_DEPS libprotobuf)
   endif()
   if(BLOATY_ENABLE_RE2)
     if(RE2_FOUND)
@@ -483,12 +485,12 @@ if(UNIX OR MINGW)
     list(APPEND LIBBLOATY_DEPS zlibstatic)
   endif()
   if(ZSTD_FOUND)
-    list(APPEND LIBBLOATY_LIBS ${ZSTD_LIBRARIES})
+    list(APPEND LIBBLOATY_DEPS ${ZSTD_LIBRARIES})
   else()
-    list(APPEND LIBBLOATY_LIBS libzstd_static)
+    list(APPEND LIBBLOATY_DEPS libzstd_static)
   endif()
 else()
-  set(LIBBLOATY_DEPS libprotoc capstone)
+  set(LIBBLOATY_DEPS libprotobuf capstone)
   if(BLOATY_ENABLE_RE2)
     list(APPEND LIBBLOATY_DEPS  re2)
   endif()
@@ -513,12 +515,20 @@ if(UNIX OR MINGW)
   endif()
 endif()
 
-list(APPEND LIBBLOATY_DEPS absl::strings)
-list(APPEND LIBBLOATY_DEPS absl::optional)
-list(APPEND LIBBLOATY_DEPS absl::demangle_internal)
-list(APPEND LIBBLOATY_DEPS absl::log_internal_message)
-list(APPEND LIBBLOATY_DEPS absl::log_internal_check_op)
-list(APPEND LIBBLOATY_DEPS Threads::Threads)
+list(APPEND LIBBLOATY_DEPS
+  absl::config
+  absl::core_headers
+  absl::demangle_internal
+  absl::int128
+  absl::optional
+  absl::str_format
+  absl::strings
+  # Referenced by ABSL_DCHECK inlined from generated bloaty.pb.h when
+  # building against system protobuf via pkg-config without -DNDEBUG.
+  absl::log_internal_message
+  absl::log_internal_check_op
+  Threads::Threads
+)
 
 target_link_libraries(libbloaty ${LIBBLOATY_DEPS})
 
