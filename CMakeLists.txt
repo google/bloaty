@@ -5,6 +5,7 @@ if(POLICY CMP0091)
 endif()
 project (Bloaty VERSION 1.1)
 include(CTest)
+include(GNUInstallDirs)
 set(CMAKE_CXX_STANDARD 20)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)  # Group projects in visual studio
 
@@ -546,12 +547,12 @@ else()
     install(
       TARGETS bloaty
       EXPORT ${PROJECT_NAME}Targets
-      RUNTIME DESTINATION bin
+      RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
   else()
     install(
       TARGETS bloaty
-      RUNTIME DESTINATION bin
+      RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
   endif()
 
@@ -619,6 +620,8 @@ else()
   endif()
 
   if(BLOATY_ENABLE_CMAKETARGETS)
-    install(EXPORT ${PROJECT_NAME}Targets NAMESPACE ${PROJECT_NAME} DESTINATION lib/${PROJECT_NAME})
+    install(EXPORT ${PROJECT_NAME}Targets
+      NAMESPACE ${PROJECT_NAME}::
+      DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}")
   endif()
 endif()
