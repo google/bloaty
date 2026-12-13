@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -289,4 +290,102 @@ TEST(ParseOptionsTest, DomainDoesNotLeakAcrossCalls) {
               bloaty::ShowDomain::kShowFile, &file_out);
   EXPECT_NE(file_out.find("FILE MAP:\n"), std::string::npos);
   EXPECT_EQ(file_out.find("VM MAP:\n"), std::string::npos);
+}
+
+namespace {
+
+class MemoryInputFile : public bloaty::InputFile {
+ public:
+  explicit MemoryInputFile(std::string_view data) : InputFile("mem") {
+    data_ = data;
+  }
+  bool TryOpen(std::string_view, std::unique_ptr<bloaty::InputFile>&) override {
+    return false;
+  }
+};
+
+}  // namespace
+
+TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
+  const std::string file_storage = "abcdefgh";
+  const std::string unrelated = "12345678";
+  const std::string_view file_data = file_storage;
+
+  bloaty::DualMap translator;
+  translator.file_map.AddDualRange(0, 4, 0x1000, "head");
+  translator.file_map.AddDualRange(7, 1, 0x1007, "tail");
+
+  bloaty::Options options;
+  MemoryInputFile file(file_data);
+  bloaty::RangeSink sink(&file, options, bloaty::DataSource::kSections,
+                         &translator, nullptr);
+
+  auto expect_translate_error = [](bloaty::RangeSink& s, const char* ptr,
+                                   std::string_view expected_offset,
+                                   std::string_view expected_contains) {
+    try {
+      (void)s.TranslateFileToVM(ptr);
+      FAIL() << "Expected bloaty::Error";
+    } catch (const bloaty::Error& err) {
+      std::string_view msg(err.what());
+      EXPECT_NE(msg.find(expected_offset), std::string_view::npos) << msg;
+      EXPECT_NE(msg.find(expected_contains), std::string_view::npos) << msg;
+    }
+  };
+
+  // First and last bytes are in range and translate via the file map.
+  EXPECT_EQ(sink.TranslateFileToVM(file_data.data()), 0x1000ULL);
+  EXPECT_EQ(sink.TranslateFileToVM(file_data.data() + file_data.size() - 1),
+            0x1007ULL);
+
+  // In-file unmapped byte reports contains: true with its true offset.
+  expect_translate_error(sink, file_data.data() + 5, "file offset (5)",
+                         "contains: true");
+
+  // Out-of-file pointers must be rejected without subtracting file base.
+  expect_translate_error(sink, file_data.data() + file_data.size(),
+                         "file offset (0)", "contains: false");
+  expect_translate_error(sink, unrelated.data(), "file offset (0)",
+                         "contains: false");
+  expect_translate_error(sink, nullptr, "file offset (0)", "contains: false");
+
+  // AddFileRange accepts in-file slices and ignores unrelated or empty slices.
+  bloaty::DualMap output;
+  bloaty::NameMunger munger;
+  sink.AddOutput(&output, &munger);
+  sink.AddFileRange("test", "first", file_data.substr(0, 1));
+  sink.AddFileRange("test", "last", file_data.substr(7, 1));
+  sink.AddFileRange("test", "outside", unrelated);
+  sink.AddFileRange("test", "end", file_data.substr(file_data.size(), 0));
+  sink.AddFileRange("test", "null", std::string_view());
+  std::string label;
+  ASSERT_TRUE(output.file_map.TryGetLabel(0, &label));
+  EXPECT_EQ(label, "first");
+  ASSERT_TRUE(output.file_map.TryGetLabel(7, &label));
+  EXPECT_EQ(label, "last");
+  EXPECT_FALSE(output.file_map.TryGetLabel(1, &label));
+
+  // Empty files (null and non-null data pointer) contain no pointers.
+  bloaty::DualMap empty_translator;
+  empty_translator.file_map.AddDualRange(0, 1, 0x2000, "zero");
+  MemoryInputFile null_empty_file{std::string_view()};
+  bloaty::RangeSink null_empty_sink(&null_empty_file, options,
+                                    bloaty::DataSource::kSections,
+                                    &empty_translator, nullptr);
+  expect_translate_error(null_empty_sink, nullptr, "file offset (0)",
+                         "contains: false");
+  expect_translate_error(null_empty_sink, unrelated.data(), "file offset (0)",
+                         "contains: false");
+
+  const char empty_buf[1] = {'x'};
+  MemoryInputFile nonnull_empty_file(std::string_view(empty_buf, 0));
+  bloaty::RangeSink nonnull_empty_sink(&nonnull_empty_file, options,
+                                       bloaty::DataSource::kSections,
+                                       &empty_translator, nullptr);
+  expect_translate_error(nonnull_empty_sink, empty_buf, "file offset (0)",
+                         "contains: false");
+  expect_translate_error(nonnull_empty_sink, nullptr, "file offset (0)",
+                         "contains: false");
+  expect_translate_error(nonnull_empty_sink, unrelated.data(),
+                         "file offset (0)", "contains: false");
 }

@@ -1236,10 +1236,11 @@ void RangeSink::AddFileRange(const char* analyzer, string_view name,
 void RangeSink::AddFileRangeForVMAddr(const char* analyzer,
                                       uint64_t label_from_vmaddr,
                                       string_view file_range) {
-  if (!FileContainsPointer(file_range.data())) {
+  std::optional<uint64_t> maybe_offset = FileOffset(file_range.data());
+  if (!maybe_offset) {
     return;
   }
-  uint64_t file_offset = file_range.data() - file_->data().data();
+  uint64_t file_offset = *maybe_offset;
   bool verbose = IsVerboseForFileRange(file_offset, file_range.size());
   if (verbose) {
     printf("[%s, %s] AddFileRangeForVMAddr(%" PRIx64 ", [%" PRIx64 ", %zx])\n",
@@ -1401,12 +1402,11 @@ void RangeSink::AddRange(const char* analyzer, string_view name,
 
 uint64_t RangeSink::TranslateFileToVM(const char* ptr) {
   assert(translator_);
-  uint64_t offset = ptr - file_->data().data();
+  std::optional<uint64_t> offset = FileOffset(ptr);
   uint64_t translated;
-  if (!FileContainsPointer(ptr) ||
-      !translator_->file_map.Translate(offset, &translated)) {
+  if (!offset || !translator_->file_map.Translate(*offset, &translated)) {
     THROWF("Can't translate file offset ($0) to VM, contains: $1, map:\n$2",
-           offset, FileContainsPointer(ptr),
+           offset.value_or(0), offset.has_value(),
            translator_->file_map.DebugString().c_str());
   }
   return translated;

@@ -25,8 +25,10 @@
 #include <inttypes.h>
 #include <stdint.h>
 
+#include <functional>
 #include <list>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -169,9 +171,8 @@ class RangeSink {
     // out.  This approach is simple to implement, but does result in some
     // useless work being done.  We may want to avoid doing this useless work in
     // the first place.
-    if (FileContainsPointer(file_range.data())) {
-      AddFileRange(analyzer, name, file_range.data() - file_->data().data(),
-                   file_range.size());
+    if (std::optional<uint64_t> offset = FileOffset(file_range.data())) {
+      AddFileRange(analyzer, name, *offset, file_range.size());
     }
   }
 
@@ -226,9 +227,17 @@ class RangeSink {
   static constexpr uint64_t kUnknownSize = RangeMap::kUnknownSize;
 
  private:
-  bool FileContainsPointer(const void* ptr) const {
+  std::optional<uint64_t> FileOffset(const char* ptr) const {
     std::string_view file_data = file_->data();
-    return ptr >= file_data.data() && ptr < file_data.data() + file_data.size();
+    if (file_data.empty()) {
+      return std::nullopt;
+    }
+    std::less<const char*> lt;
+    const char* begin = file_data.data();
+    if (lt(ptr, begin) || !lt(ptr, begin + file_data.size())) {
+      return std::nullopt;
+    }
+    return static_cast<uint64_t>(ptr - begin);
   }
 
   bool ContainsVerboseVMAddr(uint64_t vmaddr, uint64_t vmsize);
