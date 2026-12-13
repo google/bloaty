@@ -217,6 +217,10 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
       "_T0q2147483646_"sv,
       // EOF pushBack() loop in demangleFuncSpecParam 'p' specialization.
       "_T011r\x00\x1e_47418c0STSsSZTf2rpfp"sv,
+      // 3-child AttachedMacroExpansion without attachedName (#586).
+      "_T01 \xffSTMuSRSE5   \xff\xff\xff\xff\xff\xff\xff\xff"
+      "fMr_"sv,
+      "$s4main1AV5MacrofMr_"sv,
   };
 
   for (std::string_view symbol : kMalformedSymbols) {
@@ -227,6 +231,15 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
         bloaty::ItaniumDemangle(symbol, bloaty::DataSource::kFullSymbols)
             .empty());
   }
+
+  EXPECT_EQ(bloaty::ItaniumDemangle("$s4main1AV5MacrofMr_",
+                                    bloaty::DataSource::kFullSymbols),
+            "memberAttribute macro @Macro expansion #1 in main.A");
+  EXPECT_EQ(bloaty::ItaniumDemangle(
+                "$s18macro_expand_peers1SV1f20addCompletionHandlerfMp_",
+                bloaty::DataSource::kFullSymbols),
+            "peer macro @addCompletionHandler expansion #1 of f in "
+            "macro_expand_peers.S");
 }
 
 TEST(ParseOptionsTest, VersionDoesNotExit) {

@@ -1,6 +1,35 @@
 --- a/swift/lib/Demangling/NodePrinter.cpp
 +++ b/swift/lib/Demangling/NodePrinter.cpp
-@@ -2376,6 +2376,10 @@
+@@ -1633,12 +1633,24 @@
+                        /*hasName*/ true);
+ #define FREESTANDING_MACRO_ROLE(Name, Description)
+ #define ATTACHED_MACRO_ROLE(Name, Description, MangledChar)                \
+-  case Node::Kind::Name##AttachedMacroExpansion:                           \
++  case Node::Kind::Name##AttachedMacroExpansion: {                         \
++    if (Node->getNumChildren() < 3) {                                      \
++      setInvalid();                                                        \
++      return nullptr;                                                      \
++    }                                                                      \
++    bool hasName = Node->getNumChildren() >= 4;                            \
++    NodePointer macroName = Node->getChild(hasName ? 2 : 1);               \
++    NodePointer discriminator = Node->getChild(hasName ? 3 : 2);           \
++    if (!discriminator->hasIndex()) {                                      \
++      setInvalid();                                                        \
++      return nullptr;                                                      \
++    }                                                                      \
+     return printEntity(Node, depth, asPrefixContext,                       \
+-                       TypePrinting::NoType, /*hasName*/true,              \
++                       TypePrinting::NoType, hasName,                      \
+                        (Description " macro @" +                           \
+-                        nodeToString(Node->getChild(2)) + " expansion #"), \
+-                       (int)Node->getChild(3)->getIndex() + 1);
++                        nodeToString(macroName) + " expansion #"),         \
++                       (int)discriminator->getIndex() + 1);                \
++  }
+ #include "swift/Basic/MacroRoles.def"
+   case Node::Kind::FreestandingMacroExpansion:
+     return printEntity(Node, depth, asPrefixContext, TypePrinting::NoType,
+@@ -2376,6 +2388,10 @@
      auto kind = Node->getChild(currentIndex--);
      NodePointer optionalGenSig = Node->getChild(currentIndex);
      if (optionalGenSig->getKind() == Node::Kind::DependentGenericSignature) {
@@ -11,7 +40,7 @@
        currentIndex--;
      } else {
        optionalGenSig = nullptr;
-@@ -3100,8 +3104,8 @@
+@@ -3100,8 +3116,8 @@
    case Node::Kind::DependentGenericParamCount:
    case Node::Kind::DependentGenericParamPackMarker:
    case Node::Kind::DependentGenericParamValueMarker:

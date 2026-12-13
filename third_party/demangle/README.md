@@ -57,6 +57,9 @@ All local modifications to upstream files are tracked as unified patches in
      `DependentGenericParamPackMarker`, and `DependentGenericParamValueMarker`
      nodes with `setInvalid(); return nullptr;` so malformed symbols do not
      abort.
+  3. Handles 3-child `*AttachedMacroExpansion` nodes (when
+     `demangleMacroExpansion` omits `attachedName`) and guards child count and
+     discriminator `hasIndex()` before dereferencing the discriminator node.
 
 ## Reproducibility
 
