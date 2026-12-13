@@ -32,6 +32,10 @@ env:
   LLVM_REF: llvmorg-22.1.8
   CCACHE_VERSION: "4.13.6"
   CCACHE_SHA256_WIN64: "3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380"
+  PROTOC_VERSION: "31.1"
+  PROTOC_SHA256_LINUX_X64: "96553041f1a91ea0efee963cb16f462f5985b4d65365f3907414c360044d8065"
+  PROTOC_SHA256_MACOS: "99ea004549c139f46da5638187a85bbe422d78939be0fa01af1aa8ab672e395f"
+  PROTOC_SHA256_WIN64: "70381b116ab0d71cb6a5177d9b17c7c13415866603a0fd40d513dafe32d56c35"
 
 jobs:
   llvm-tools-windows:
@@ -219,6 +223,16 @@ jobs:
           path: ${{ github.workspace }}/llvm-tools
           key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
           fail-on-cache-miss: true
+
+      - name: Install protoc
+        uses: ./bloaty/.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/protocolbuffers/protobuf/releases/download/v${{ env.PROTOC_VERSION }}/protoc-${{ env.PROTOC_VERSION }}-win64.zip
+          sha256: ${{ env.PROTOC_SHA256_WIN64 }}
+          binary: protoc.exe
+          dest: protoc
+          env-var: PROTOC_EXECUTABLE
+
       - name: configure
         run: >
           cmake -B build/bloaty
@@ -231,6 +245,8 @@ jobs:
           -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
           -D "CMAKE_C_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
           -D "CMAKE_CXX_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
+          -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D "BLOATY_PROTOC_EXECUTABLE=$env:PROTOC_EXECUTABLE"
           -D protobuf_ALLOW_CCACHE=ON
           -S "$env:GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$env:GITHUB_WORKSPACE/llvm-tools/bin/FileCheck.exe"
@@ -283,6 +299,14 @@ jobs:
           path: bloaty
           submodules: recursive
           persist-credentials: false
+      - name: Install protoc
+        uses: ./bloaty/.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/protocolbuffers/protobuf/releases/download/v${{ env.PROTOC_VERSION }}/protoc-${{ env.PROTOC_VERSION }}-osx-universal_binary.zip
+          sha256: ${{ env.PROTOC_SHA256_MACOS }}
+          binary: protoc
+          dest: protoc
+          env-var: PROTOC_EXECUTABLE
       - name: configure
         env:
           MATRIX_CFLAGS: ${{ matrix.cflags }}
@@ -296,6 +320,8 @@ jobs:
           -D CMAKE_C_COMPILER_LAUNCHER=ccache
           -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
           -D BLOATY_PREFER_SYSTEM_CAPSTONE=NO
+          -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D "BLOATY_PROTOC_EXECUTABLE=${PROTOC_EXECUTABLE}"
           -S "$GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
           -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
@@ -341,6 +367,14 @@ jobs:
           path: bloaty
           submodules: recursive
           persist-credentials: false
+      - name: Install protoc
+        uses: ./bloaty/.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/protocolbuffers/protobuf/releases/download/v${{ env.PROTOC_VERSION }}/protoc-${{ env.PROTOC_VERSION }}-linux-x86_64.zip
+          sha256: ${{ env.PROTOC_SHA256_LINUX_X64 }}
+          binary: protoc
+          dest: protoc
+          env-var: PROTOC_EXECUTABLE
       - name: configure
         env:
           CC: ${{ matrix.CC }}
@@ -351,6 +385,8 @@ jobs:
           -D CMAKE_BUILD_TYPE=Debug
           -D CMAKE_C_COMPILER_LAUNCHER=ccache
           -D CMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D "BLOATY_PROTOC_EXECUTABLE=${PROTOC_EXECUTABLE}"
           -S "$GITHUB_WORKSPACE/bloaty"
           -D "FILECHECK_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/FileCheck"
           -D "YAML2OBJ_EXECUTABLE=$GITHUB_WORKSPACE/llvm-tools/bin/yaml2obj"
@@ -380,6 +416,26 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+
+      - name: Install protoc (Ubuntu)
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/protocolbuffers/protobuf/releases/download/v${{ env.PROTOC_VERSION }}/protoc-${{ env.PROTOC_VERSION }}-linux-x86_64.zip
+          sha256: ${{ env.PROTOC_SHA256_LINUX_X64 }}
+          binary: protoc
+          dest: protoc
+          env-var: PROTOC_EXECUTABLE
+
+      - name: Install protoc (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/protocolbuffers/protobuf/releases/download/v${{ env.PROTOC_VERSION }}/protoc-${{ env.PROTOC_VERSION }}-win64.zip
+          sha256: ${{ env.PROTOC_SHA256_WIN64 }}
+          binary: protoc.exe
+          dest: protoc
+          env-var: PROTOC_EXECUTABLE
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -412,6 +468,7 @@ jobs:
           -D BLOATY_PREFER_SYSTEM_ABSL=OFF
           -D BLOATY_PREFER_SYSTEM_CAPSTONE=OFF
           -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D "BLOATY_PROTOC_EXECUTABLE=${PROTOC_EXECUTABLE}"
           -D BLOATY_PREFER_SYSTEM_RE2=OFF
           -D BLOATY_PREFER_SYSTEM_ZLIB=OFF
           -D BLOATY_PREFER_SYSTEM_ZSTD=OFF
@@ -428,6 +485,7 @@ jobs:
           -D BLOATY_PREFER_SYSTEM_ABSL=OFF
           -D BLOATY_PREFER_SYSTEM_CAPSTONE=OFF
           -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
+          -D "BLOATY_PROTOC_EXECUTABLE=$env:PROTOC_EXECUTABLE"
           -D BLOATY_PREFER_SYSTEM_RE2=OFF
           -D BLOATY_PREFER_SYSTEM_ZLIB=OFF
           -D BLOATY_PREFER_SYSTEM_ZSTD=OFF
