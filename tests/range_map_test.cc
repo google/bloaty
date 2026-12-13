@@ -294,6 +294,105 @@ TEST_F(RangeMapTest, GetLabel) {
   ASSERT_FALSE(map_.TryGetLabelForRange(200, 51, &label));
 }
 
+TEST_F(RangeMapTest, TryGetLabelForRangeEdgeCases) {
+  // Contiguous same-label entries (not compressed), followed by a different
+  // label, a middle mismatch, and a gap between same-label entries.
+  map_.AddRange(100, 10, "a");
+  map_.AddRange(110, 10, "a");
+  map_.AddRange(120, 10, "a");
+  map_.AddRange(130, 10, "b");
+  map_.AddRange(200, 10, "a");
+  map_.AddRange(210, 10, "b");
+  map_.AddRange(220, 10, "a");
+  map_.AddRange(300, 10, "a");
+  map_.AddRange(320, 10, "a");
+  CheckConsistency();
+
+  std::string label;
+
+  // Single entry, zero-size query, and out-of-range start.
+  EXPECT_TRUE(map_.TryGetLabelForRange(100, 10, &label));
+  EXPECT_EQ(label, "a");
+  EXPECT_TRUE(map_.TryGetLabelForRange(105, 0, &label));
+  EXPECT_EQ(label, "a");
+  EXPECT_FALSE(map_.TryGetLabelForRange(99, 0, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(99, 5, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(140, 0, &label));
+
+  // 2- and 3-entry contiguous same-label ranges.
+  EXPECT_TRUE(map_.TryGetLabelForRange(100, 20, &label));
+  EXPECT_EQ(label, "a");
+  EXPECT_TRUE(map_.TryGetLabelForRange(100, 30, &label));
+  EXPECT_EQ(label, "a");
+  EXPECT_TRUE(map_.TryGetLabelForRange(105, 20, &label));
+  EXPECT_EQ(label, "a");
+
+  // Final-entry label mismatch must fail without clobbering label.
+  label = "keep";
+  EXPECT_FALSE(map_.TryGetLabelForRange(120, 11, &label));
+  EXPECT_EQ(label, "keep");
+  EXPECT_FALSE(map_.TryGetLabelForRange(120, 20, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(100, 40, &label));
+
+  // Middle-entry label mismatch must fail.
+  EXPECT_FALSE(map_.TryGetLabelForRange(200, 30, &label));
+
+  // Gaps between same-label entries must fail (ending in or spanning the gap).
+  EXPECT_FALSE(map_.TryGetLabelForRange(300, 15, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(300, 20, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(300, 25, &label));
+
+  // Range extending past the end of the map.
+  EXPECT_FALSE(map_.TryGetLabelForRange(320, 11, &label));
+  EXPECT_FALSE(map_.TryGetLabelForRange(130, 15, &label));
+
+  // kUnknownSize query size is rejected even at address 0.
+  map2_.AddRange(0, kUnknownSize, "all");
+  EXPECT_FALSE(map2_.TryGetLabelForRange(0, kUnknownSize, &label));
+  EXPECT_FALSE(map2_.TryGetLabelForRange(10, kUnknownSize, &label));
+  EXPECT_TRUE(map2_.TryGetLabelForRange(0, 100, &label));
+  EXPECT_EQ(label, "all");
+  EXPECT_TRUE(map2_.TryGetLabelForRange(100, 50, &label));
+  EXPECT_EQ(label, "all");
+
+  // kUnknownSize entry at non-zero address must not wrap addr + kUnknownSize.
+  map3_.AddRange(500, kUnknownSize, "open");
+  EXPECT_TRUE(map3_.TryGetLabelForRange(500, 50, &label));
+  EXPECT_EQ(label, "open");
+  EXPECT_TRUE(map3_.TryGetLabelForRange(500, UINT64_MAX - 500, &label));
+  EXPECT_EQ(label, "open");
+
+  map3_.AddRange(600, 20, "closed");
+  EXPECT_TRUE(map3_.TryGetLabelForRange(500, 100, &label));
+  EXPECT_EQ(label, "open");
+  EXPECT_FALSE(map3_.TryGetLabelForRange(500, 101, &label));
+
+  map3_.AddRange(700, kUnknownSize, "same");
+  map3_.AddRange(750, 20, "same");
+  EXPECT_TRUE(map3_.TryGetLabelForRange(700, 70, &label));
+  EXPECT_EQ(label, "same");
+  EXPECT_FALSE(map3_.TryGetLabelForRange(700, 71, &label));
+
+  // Near-UINT64_MAX concrete entries and addr + size overflow.
+  RangeMap high_map;
+  high_map.AddRange(UINT64_MAX - 20, 10, "hi");
+  high_map.AddRange(UINT64_MAX - 10, 10, "hi");
+  CheckConsistencyFor(high_map);
+  EXPECT_TRUE(high_map.TryGetLabelForRange(UINT64_MAX - 20, 20, &label));
+  EXPECT_EQ(label, "hi");
+  EXPECT_TRUE(high_map.TryGetLabelForRange(UINT64_MAX - 10, 10, &label));
+  EXPECT_EQ(label, "hi");
+  EXPECT_FALSE(high_map.TryGetLabelForRange(UINT64_MAX - 20, 21, &label));
+  EXPECT_FALSE(high_map.TryGetLabelForRange(UINT64_MAX, 1, &label));
+  EXPECT_FALSE(high_map.TryGetLabelForRange(UINT64_MAX, 0, &label));
+
+  RangeMap high_mismatch;
+  high_mismatch.AddRange(UINT64_MAX - 20, 10, "hi");
+  high_mismatch.AddRange(UINT64_MAX - 10, 10, "other");
+  CheckConsistencyFor(high_mismatch);
+  EXPECT_FALSE(high_mismatch.TryGetLabelForRange(UINT64_MAX - 20, 20, &label));
+}
+
 TEST_F(RangeMapTest, Translation) {
   map_.AddDualRange(20, 5, 120, "foo");
   CheckConsistency();
