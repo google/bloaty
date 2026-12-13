@@ -519,7 +519,8 @@ void AddDIE(const dwarf::CU& cu, const GeneralDIE& die,
   }
 
   // Sometimes a location is given as an offset into debug_loc.
-  if (die.location_uint64 && cu.unit_sizes().dwarf_version() < 5) {
+  if (die.location_uint64 && cu.unit_sizes().dwarf_version() < 5 &&
+      &cu == &cu.skeleton()) {
     uint64_t location = *die.location_uint64;
     ;
     if (location < cu.dwarf().debug_loc.size()) {

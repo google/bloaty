@@ -1347,6 +1347,11 @@ void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf,
     if (name.size() >= dwo_str.size() &&
         name.rfind(".dwo") == name.size() - dwo_str.size()) {
       name.remove_suffix(dwo_str.size());
+      if (name == "loc") {
+        // .debug_loc.dwo uses the GNU split-DWARF DW_LLE_GNU_* format rather
+        // than standard DWARF LocationList pairs.
+        continue;
+      }
     }
 
     if (string_view* member = dwarf->GetFieldByName(name)) {

@@ -1,0 +1,288 @@
+# Verify GNU split-DWARF .debug_loc.dwo (DW_LLE_GNU_* tagged entries) is not
+# parsed as a standard DWARF 4 .debug_loc location list, both when loaded via a
+# skeleton CU (for .debug_loc.dwo and split CUs) and when inspected standalone.
+
+# RUN: rm -rf %/t && mkdir -p %/t
+# RUN: cat %s | sed "s|__PWD__|%/t|" | %yaml2obj --docnum=1 -o %t.obj
+# RUN: %yaml2obj %s --docnum=2 -o %/t/foo.dwo
+# RUN: %yaml2obj %s --docnum=3 -o %/t/bar.dwo
+# RUN: %yaml2obj %s --docnum=4 -o %t.standalone.dwo
+# RUN: %bloaty %t.obj -d compileunits --raw-map --domain=vm | %FileCheck %s --check-prefix=SPLIT
+# RUN: %bloaty %t.standalone.dwo -d compileunits --domain=file | %FileCheck %s --check-prefix=STANDALONE
+
+# SPLIT: VM MAP:
+# SPLIT: 400000-400100           256             foo.c
+# SPLIT: 400100-400200           256             bar.c
+
+# STANDALONE: standalone.c
+
+# Doc 1: Main ELF with two split-DWARF 4 skeleton CUs.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_DYN
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x400000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x400000
+    AddressAlign:    0x10
+    Size:            0x200
+  - Name:            .debug_addr
+    Type:            SHT_PROGBITS
+    AddressAlign:    0x1
+    Content:         '00004000000000000001400000000000'
+DWARF:
+  debug_str:
+    - foo.dwo
+    - bar.dwo
+    - __PWD__
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_comp_dir
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_GNU_dwo_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_GNU_dwo_id
+              Form:            DW_FORM_data8
+            - Attribute:       DW_AT_GNU_addr_base
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AbbrOffset:      0x0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x10
+            - Value:           0x0
+            - Value:           0x1122334455667788
+            - Value:           0x0
+    - Version:         4
+      AbbrevTableID:   0
+      AbbrOffset:      0x0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x10
+            - Value:           0x8
+            - Value:           0x8877665544332211
+            - Value:           0x8
+
+# Doc 2: foo.dwo with .debug_loc.dwo containing two DW_LLE_GNU_start_length_entry
+# (0x03) records followed by DW_LLE_GNU_end_of_list_entry (0x00). Misread as a
+# standard 64-bit LocationList, bytes 16..17 decode as expr length 0x5400 (EOF).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .debug_loc.dwo
+    Type:            SHT_PROGBITS
+    AddressAlign:    0x1
+    Content:         '03004000000001005503011000000001005400'
+DWARF:
+  debug_str:
+    - foo.c
+    - fn
+    - x
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_GNU_dwo_id
+              Form:            DW_FORM_data8
+        - Code:            0x2
+          Tag:             DW_TAG_subprogram
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_GNU_addr_index
+            - Attribute:       DW_AT_high_pc
+              Form:            DW_FORM_data4
+        - Code:            0x3
+          Tag:             DW_TAG_formal_parameter
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AbbrOffset:      0x0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x1122334455667788
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x6
+            - Value:           0x0
+            - Value:           0x100
+        - AbbrCode:        0x3
+          Values:
+            - Value:           0x9
+            - Value:           0x0
+        - AbbrCode:        0x0
+        - AbbrCode:        0x0
+
+# Doc 3: bar.dwo loaded as a split CU (&cu != &cu.skeleton()) with an unsuffixed
+# .debug_loc carrying DW_LLE_GNU_* bytes to exercise the AddDIE split-CU guard.
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .debug_loc
+    Type:            SHT_PROGBITS
+    AddressAlign:    0x1
+    Content:         '03004000000001005503011000000001005400'
+DWARF:
+  debug_str:
+    - bar.c
+    - fn
+    - x
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_GNU_dwo_id
+              Form:            DW_FORM_data8
+        - Code:            0x2
+          Tag:             DW_TAG_subprogram
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_low_pc
+              Form:            DW_FORM_GNU_addr_index
+            - Attribute:       DW_AT_high_pc
+              Form:            DW_FORM_data4
+        - Code:            0x3
+          Tag:             DW_TAG_formal_parameter
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AbbrOffset:      0x0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+            - Value:           0x8877665544332211
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0x6
+            - Value:           0x0
+            - Value:           0x100
+        - AbbrCode:        0x3
+          Values:
+            - Value:           0x9
+            - Value:           0x0
+        - AbbrCode:        0x0
+        - AbbrCode:        0x0
+
+# Doc 4: Standalone ELF (&cu == &cu.skeleton()) with .debug_loc.dwo to exercise
+# ReadDWARFSections skipping .debug_loc.dwo directly (e.g. mismatched dwo_id).
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_DYN
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_X, PF_R ]
+    FirstSec:        .text
+    LastSec:         .text
+    VAddr:           0x400000
+    Align:           0x1000
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x400000
+    AddressAlign:    0x10
+    Size:            0x40
+  - Name:            .debug_loc.dwo
+    Type:            SHT_PROGBITS
+    AddressAlign:    0x1
+    Content:         '03004000000001005503011000000001005400'
+DWARF:
+  debug_str:
+    - standalone.c
+    - x
+  debug_abbrev:
+    - ID:              0
+      Table:
+        - Code:            0x1
+          Tag:             DW_TAG_compile_unit
+          Children:        DW_CHILDREN_yes
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+        - Code:            0x2
+          Tag:             DW_TAG_formal_parameter
+          Children:        DW_CHILDREN_no
+          Attributes:
+            - Attribute:       DW_AT_name
+              Form:            DW_FORM_strp
+            - Attribute:       DW_AT_location
+              Form:            DW_FORM_sec_offset
+  debug_info:
+    - Version:         4
+      AbbrevTableID:   0
+      AbbrOffset:      0x0
+      AddrSize:        8
+      Entries:
+        - AbbrCode:        0x1
+          Values:
+            - Value:           0x0
+        - AbbrCode:        0x2
+          Values:
+            - Value:           0xd
+            - Value:           0x0
+        - AbbrCode:        0x0
+...
