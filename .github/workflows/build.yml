@@ -450,6 +450,33 @@ jobs:
           key: cmake4-ubuntu-${{ runner.arch }}
           max-size: 1GB
 
+      - name: Install ccache (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/ccache/ccache/releases/download/v${{ env.CCACHE_VERSION }}/ccache-${{ env.CCACHE_VERSION }}-windows-x86_64.zip
+          sha256: ${{ env.CCACHE_SHA256_WIN64 }}
+          binary: ccache.exe
+          dest: ccache
+          add-to-path: "true"
+          env-var: CCACHE_EXECUTABLE
+
+      - name: Stage ccache cl.exe wrapper for MSBuild
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Keep the cl.exe copy off PATH so ccache resolves the real MSVC cl.exe.
+          $msbuildDir = Join-Path $env:RUNNER_TEMP 'ccache-msbuild'
+          New-Item -ItemType Directory -Force -Path $msbuildDir | Out-Null
+          Copy-Item -Force $env:CCACHE_EXECUTABLE (Join-Path $msbuildDir 'cl.exe')
+          Add-Content -Path $env:GITHUB_ENV -Value "CCACHE_MSBUILD_DIR=$msbuildDir"
+
+      - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
+        if: runner.os == 'Windows'
+        with:
+          key: cmake4-windows-${{ runner.arch }}
+          max-size: 1GB
+
       - name: Install CMake 4
         run: python -m pip install "cmake>=4,<5"
 
@@ -474,14 +501,20 @@ jobs:
           -D BLOATY_PREFER_SYSTEM_ZSTD=OFF
           -D CMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 
+      # UseMultiToolTask replaces /MP so MSBuild runs parallel single-file cl.exe
+      # calls that ccache can cache (capped by --parallel 4 via
+      # EnforceProcessCountAcrossBuilds); /Z7 avoids the shared PDB server.
       - name: Configure (Windows)
         if: runner.os == 'Windows'
-        env:
-          CFLAGS: /MP
-          CXXFLAGS: /MP
         run: >
           cmake -B build
           -G "Visual Studio 17 2022"
+          -D CMAKE_POLICY_DEFAULT_CMP0141=NEW
+          -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+          -D "CMAKE_C_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
+          -D "CMAKE_CXX_FLAGS_DEBUG=/Z7 /Ob0 /Od /RTC1"
+          -D protobuf_ALLOW_CCACHE=ON
+          -D "CMAKE_VS_GLOBALS=CLToolExe=cl.exe;CLToolPath=$env:CCACHE_MSBUILD_DIR;TrackFileAccess=false;UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true"
           -D BLOATY_PREFER_SYSTEM_ABSL=OFF
           -D BLOATY_PREFER_SYSTEM_CAPSTONE=OFF
           -D BLOATY_PREFER_SYSTEM_PROTOBUF=OFF
