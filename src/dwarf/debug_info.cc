@@ -130,7 +130,7 @@ void CU::ReadHeader(string_view entire_unit, string_view data,
                     InfoReader::Section section, InfoReader& reader) {
   entire_unit_ = entire_unit;
   dwarf_ = &reader.dwarf_;
-  skeleton_ = this;
+  skeleton_ = nullptr;
   dwo_id_ = 0;
   unit_sizes_.ReadDWARFVersion(&data);
 

@@ -263,7 +263,7 @@ class CU {
   DIEReader GetDIEReader();
 
   const File& dwarf() const { return *dwarf_; }
-  const CU& skeleton() const { return *skeleton_; }
+  const CU& skeleton() const { return skeleton_ ? *skeleton_ : *this; }
   const CompilationUnitSizes& unit_sizes() const { return unit_sizes_; }
   const std::string& unit_name() const { return unit_name_; }
   std::string_view entire_unit() const { return entire_unit_; }
@@ -304,10 +304,10 @@ class CU {
   CompilationUnitSizes unit_sizes_;
   AbbrevTable* unit_abbrev_;
 
-  // Only for skeleton and split CUs.
+  // Only for skeleton and split CUs. nullptr means this CU is its own skeleton.
   uint8_t unit_type_;
   uint64_t dwo_id_;
-  const CU* skeleton_;
+  const CU* skeleton_ = nullptr;
 
   // Only for .debug_types
   uint64_t unit_type_signature_;

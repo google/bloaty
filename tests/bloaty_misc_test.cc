@@ -15,10 +15,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "dwarf/debug_info.h"
+#include "dwarf_constants.h"
 #include "test.h"
 #include "util.h"
 
@@ -304,6 +308,39 @@ class MemoryInputFile : public bloaty::InputFile {
   }
 };
 
+void AppendLE32(std::string* out, uint32_t value) {
+  for (int i = 0; i < 4; ++i) {
+    out->push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+  }
+}
+
+void AppendLE64(std::string* out, uint64_t value) {
+  for (int i = 0; i < 8; ++i) {
+    out->push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+  }
+}
+
+std::string BuildDwarf5Unit(uint8_t unit_type, std::optional<uint64_t> dwo_id,
+                            std::string_view name) {
+  std::string body;
+  body.push_back(0x05);  // DWARF version 5 (little-endian).
+  body.push_back(0x00);
+  body.push_back(static_cast<char>(unit_type));
+  body.push_back(0x08);  // address_size = 8.
+  AppendLE32(&body, 0);  // debug_abbrev_offset = 0.
+  if (dwo_id.has_value()) {
+    AppendLE64(&body, *dwo_id);
+  }
+  body.push_back(0x01);  // abbrev code 1.
+  body.append(name.data(), name.size());
+  body.push_back('\0');
+
+  std::string unit;
+  AppendLE32(&unit, static_cast<uint32_t>(body.size()));
+  unit.append(body);
+  return unit;
+}
+
 }  // namespace
 
 TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
@@ -388,4 +425,116 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
                          "contains: false");
   expect_translate_error(nonnull_empty_sink, unrelated.data(),
                          "file offset (0)", "contains: false");
+}
+
+TEST(DwarfCUTest, CopyAndMovePreserveSkeleton) {
+  using dwarf2reader::DW_AT_name;
+  using dwarf2reader::DW_FORM_string;
+  using dwarf2reader::DW_TAG_compile_unit;
+  using dwarf2reader::DW_UT_compile;
+  using dwarf2reader::DW_UT_skeleton;
+  using dwarf2reader::DW_UT_split_compile;
+
+  // A default-constructed CU resolves skeleton() to itself.
+  bloaty::dwarf::CU default_cu;
+  EXPECT_EQ(&default_cu.skeleton(), &default_cu);
+
+  // Abbrev table: code 1 = DW_TAG_compile_unit, no children,
+  // DW_AT_name (DW_FORM_string).
+  const uint8_t kAbbrevBytes[] = {
+      0x01, DW_TAG_compile_unit, 0x00, DW_AT_name, DW_FORM_string, 0x00, 0x00,
+      0x00};
+  const std::string_view abbrev(reinterpret_cast<const char*>(kAbbrevBytes),
+                                sizeof(kAbbrevBytes));
+
+  const std::string main_info =
+      BuildDwarf5Unit(DW_UT_compile, std::nullopt, "main.cc");
+  bloaty::dwarf::File main_file{};
+  main_file.debug_abbrev = abbrev;
+  main_file.debug_info = main_info;
+  main_file.endian = bloaty::Endian::kLittle;
+
+  bloaty::dwarf::InfoReader main_reader(main_file);
+  auto original = std::make_unique<bloaty::dwarf::CU>();
+  auto iter =
+      main_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
+  ASSERT_TRUE(iter.NextCU(main_reader, original.get()));
+  ASSERT_EQ(&original->skeleton(), original.get());
+
+  bloaty::dwarf::CU copied(*original);
+  bloaty::dwarf::CU assigned;
+  assigned = *original;
+  bloaty::dwarf::CU moved(std::move(*original));
+  original.reset();
+
+  ASSERT_EQ(&copied.skeleton(), &copied);
+  ASSERT_EQ(&assigned.skeleton(), &assigned);
+  ASSERT_EQ(&moved.skeleton(), &moved);
+  EXPECT_EQ(copied.skeleton().unit_name(), "main.cc");
+  EXPECT_EQ(assigned.skeleton().unit_name(), "main.cc");
+  EXPECT_EQ(moved.skeleton().unit_name(), "main.cc");
+
+  // Reallocating a vector of CUs must leave every element self-referential.
+  std::vector<bloaty::dwarf::CU> cus;
+  cus.reserve(1);
+  const bloaty::dwarf::CU* initial_data = nullptr;
+  for (int i = 0; i < 8; ++i) {
+    bloaty::dwarf::CU parsed;
+    auto it =
+        main_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
+    ASSERT_TRUE(it.NextCU(main_reader, &parsed));
+    cus.push_back(std::move(parsed));
+    if (i == 0) {
+      initial_data = cus.data();
+    }
+  }
+  ASSERT_NE(cus.data(), initial_data);
+  for (const auto& entry : cus) {
+    ASSERT_EQ(&entry.skeleton(), &entry);
+    EXPECT_EQ(entry.skeleton().unit_name(), "main.cc");
+  }
+
+  // Split-DWARF CUs preserve their external skeleton pointer across copy/move,
+  // and clear it back to self when reused for a non-split CU.
+  constexpr uint64_t kDwoId = 0x0102030405060708ULL;
+  const std::string skel_info =
+      BuildDwarf5Unit(DW_UT_skeleton, kDwoId, "skel.cc");
+  bloaty::dwarf::File skel_file{};
+  skel_file.debug_abbrev = abbrev;
+  skel_file.debug_info = skel_info;
+  skel_file.endian = bloaty::Endian::kLittle;
+  bloaty::dwarf::InfoReader skel_reader(skel_file);
+  bloaty::dwarf::CU skeleton_cu;
+  auto skel_iter =
+      skel_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
+  ASSERT_TRUE(skel_iter.NextCU(skel_reader, &skeleton_cu));
+  ASSERT_EQ(&skeleton_cu.skeleton(), &skeleton_cu);
+
+  const std::string split_info =
+      BuildDwarf5Unit(DW_UT_split_compile, kDwoId, "split.cc");
+  bloaty::dwarf::File split_file{};
+  split_file.debug_abbrev = abbrev;
+  split_file.debug_info = split_info;
+  split_file.endian = bloaty::Endian::kLittle;
+  bloaty::dwarf::InfoReader split_reader(split_file, &skeleton_cu);
+  auto split_original = std::make_unique<bloaty::dwarf::CU>();
+  auto split_iter =
+      split_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
+  ASSERT_TRUE(split_iter.NextCU(split_reader, split_original.get()));
+  ASSERT_EQ(&split_original->skeleton(), &skeleton_cu);
+
+  bloaty::dwarf::CU split_copy(*split_original);
+  bloaty::dwarf::CU split_moved(std::move(*split_original));
+  split_original.reset();
+
+  EXPECT_EQ(&split_copy.skeleton(), &skeleton_cu);
+  EXPECT_EQ(&split_moved.skeleton(), &skeleton_cu);
+  EXPECT_EQ(split_copy.unit_name(), "split.cc");
+  EXPECT_EQ(split_copy.skeleton().unit_name(), "skel.cc");
+  EXPECT_EQ(split_moved.skeleton().unit_name(), "skel.cc");
+
+  auto reuse_iter =
+      main_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
+  ASSERT_TRUE(reuse_iter.NextCU(main_reader, &split_copy));
+  EXPECT_EQ(&split_copy.skeleton(), &split_copy);
 }
