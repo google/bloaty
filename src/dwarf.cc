@@ -261,11 +261,11 @@ static bool ReadDWARFAddressRanges(const dwarf::File& file, RangeSink* sink) {
         : info_reader_(file), missing_("[DWARF is missing filename]") {}
 
     std::string GetFilename(uint64_t compilation_unit_offset) {
-      auto& name = map_[compilation_unit_offset];
-      if (name.empty()) {
-        name = LookupFilename(compilation_unit_offset);
+      auto [it, inserted] = map_.try_emplace(compilation_unit_offset);
+      if (inserted) {
+        it->second = LookupFilename(compilation_unit_offset);
       }
-      return name;
+      return it->second;
     }
 
    private:
@@ -298,6 +298,9 @@ static bool ReadDWARFAddressRanges(const dwarf::File& file, RangeSink* sink) {
 
   while (ranges.NextUnit()) {
     std::string filename = map.GetFilename(ranges.debug_info_offset());
+    if (filename.empty()) {
+      continue;
+    }
 
     while (ranges.NextRange()) {
       if (dwarf::IsValidDwarfAddress(ranges.address(), ranges.address_size())) {
