@@ -340,6 +340,9 @@ bool LineInfoReader::ReadLineInfo() {
       switch (op) {
         case DW_LNS_extended_op: {
           uint16_t len = ReadLEB128<uint16_t>(&data);
+          if (len == 0) {
+            THROW("DWARF line table extended opcode has zero length");
+          }
           uint8_t extended_op = ReadFixed<uint8_t>(&data);
           switch (extended_op) {
             case DW_LNE_end_sequence: {
@@ -378,8 +381,9 @@ bool LineInfoReader::ReadLineInfo() {
               info_.discriminator = ReadLEB128<uint32_t>(&data);
               break;
             default:
-              // We don't understand this opcode, skip it.
-              SkipBytes(len, &data);
+              // We don't understand this opcode; skip its remaining operands
+              // (len includes the 1-byte extended_op already read above).
+              SkipBytes(len - 1, &data);
               if (verbose_level > 0) {
                 fprintf(stderr,
                         "bloaty: warning: unknown DWARF line table extended "
