@@ -39,13 +39,16 @@ bool RangeMap::TranslateAndTrimRangeWithEntry(T iter, uint64_t addr,
                                               uint64_t* trimmed_addr,
                                               uint64_t* translated_addr,
                                               uint64_t* trimmed_size) const {
+  const uint64_t orig_end = (size == kUnknownSize || size > UINT64_MAX - addr)
+                                ? UINT64_MAX
+                                : addr + size;
   addr = std::max(addr, iter->first);
   *trimmed_addr = addr;
 
   if (size == kUnknownSize) {
     *trimmed_size = kUnknownSize;
   } else {
-    uint64_t end = std::min(addr + size, iter->first + iter->second.size);
+    uint64_t end = std::min(orig_end, RangeEnd(iter));
     if (addr >= end) {
       *trimmed_size = 0;
       return false;
