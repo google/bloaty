@@ -116,23 +116,26 @@ bool RangeMap::TryGetLabel(uint64_t addr, std::string* label) const {
 
 bool RangeMap::TryGetLabelForRange(uint64_t addr, uint64_t size,
                                    std::string* label) const {
-  uint64_t end = addr + size;
-  if (end < addr) {
+  if (size == kUnknownSize || size > UINT64_MAX - addr) {
     return false;
   }
+  uint64_t end = addr + size;
   auto iter = FindContaining(addr);
   if (iter == mappings_.end()) {
     return false;
-  } else {
-    *label = iter->second.label;
-    while (iter != mappings_.end() && iter->first + iter->second.size < end) {
-      if (iter->second.label != *label) {
-        return false;
-      }
-      ++iter;
-    }
-    return iter != mappings_.end();
   }
+  const std::string& first_label = iter->second.label;
+  uint64_t covered_end = RangeEnd(iter);
+  while (covered_end < end) {
+    ++iter;
+    if (iter == mappings_.end() || iter->first != covered_end ||
+        iter->second.label != first_label) {
+      return false;
+    }
+    covered_end = RangeEnd(iter);
+  }
+  *label = first_label;
+  return true;
 }
 
 bool RangeMap::TryGetSize(uint64_t addr, uint64_t* size) const {
