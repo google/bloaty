@@ -348,6 +348,99 @@ TEST_F(RangeMapTest, Translation2) {
                           {130, 135, kNoTranslation, "translate me"}});
 }
 
+TEST_F(RangeMapTest, TranslationNoOvershootAcrossEntries) {
+  // Two adjacent untranslated entries; range ends mid-way through the second.
+  RangeMap untrans_base;
+  untrans_base.AddRange(100, 20, "segA");
+  untrans_base.AddRange(120, 80, "segB");
+
+  RangeMap merged_dst;
+  RangeMap split_dst;
+  ASSERT_TRUE(merged_dst.AddRangeWithTranslation(105, 25, "x", untrans_base,
+                                                 false, nullptr));
+  ASSERT_TRUE(split_dst.AddRangeWithTranslation(105, 15, "x", untrans_base,
+                                                false, nullptr));
+  ASSERT_TRUE(split_dst.AddRangeWithTranslation(120, 10, "x", untrans_base,
+                                                false, nullptr));
+  AssertMapEquals(merged_dst, {{105, 120, kNoTranslation, "x"},
+                               {120, 130, kNoTranslation, "x"}});
+  EXPECT_EQ(merged_dst.DebugString(), split_dst.DebugString());
+
+  // Adjacent translated entries, mixed untranslated/translated entries, and a
+  // gap-spanning range all stop at orig_end rather than iter->first + size.
+  RangeMap mixed_base;
+  mixed_base.AddDualRange(100, 20, 1000, "tA");
+  mixed_base.AddDualRange(120, 80, 2000, "tB");
+  mixed_base.AddRange(300, 20, "uA");
+  mixed_base.AddDualRange(320, 80, 3000, "tC");
+  mixed_base.AddDualRange(500, 10, 5000, "gA");
+  mixed_base.AddDualRange(550, 100, 6000, "gB");
+
+  RangeMap main_merged;
+  RangeMap other_merged;
+  RangeMap main_split;
+  RangeMap other_split;
+  ASSERT_TRUE(main_merged.AddRangeWithTranslation(105, 25, "a", mixed_base,
+                                                  false, &other_merged));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(105, 15, "a", mixed_base,
+                                                 false, &other_split));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(120, 10, "a", mixed_base,
+                                                 false, &other_split));
+
+  ASSERT_TRUE(main_merged.AddRangeWithTranslation(310, 25, "b", mixed_base,
+                                                  false, &other_merged));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(310, 10, "b", mixed_base,
+                                                 false, &other_split));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(320, 15, "b", mixed_base,
+                                                 false, &other_split));
+
+  // Spans gap [510, 550) and ends at 560 inside [550, 650).
+  ASSERT_FALSE(main_merged.AddRangeWithTranslation(500, 60, "c", mixed_base,
+                                                   false, &other_merged));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(500, 10, "c", mixed_base,
+                                                 false, &other_split));
+  ASSERT_TRUE(main_split.AddRangeWithTranslation(550, 10, "c", mixed_base,
+                                                 false, &other_split));
+
+  AssertMapEquals(main_merged, {{105, 120, kNoTranslation, "a"},
+                                {120, 130, kNoTranslation, "a"},
+                                {310, 320, kNoTranslation, "b"},
+                                {320, 335, kNoTranslation, "b"},
+                                {500, 510, kNoTranslation, "c"},
+                                {550, 560, kNoTranslation, "c"}});
+  AssertMapEquals(other_merged, {{1005, 1020, kNoTranslation, "a"},
+                                 {2000, 2010, kNoTranslation, "a"},
+                                 {3000, 3015, kNoTranslation, "b"},
+                                 {5000, 5010, kNoTranslation, "c"},
+                                 {6000, 6010, kNoTranslation, "c"}});
+  EXPECT_EQ(main_merged.DebugString(), main_split.DebugString());
+  EXPECT_EQ(other_merged.DebugString(), other_split.DebugString());
+
+  // Multi-entry ranges near and reaching UINT64_MAX without overshoot or wrap.
+  RangeMap high_base;
+  high_base.AddDualRange(UINT64_MAX - 30, 10, 7000, "hA");
+  high_base.AddDualRange(UINT64_MAX - 20, 20, 8000, "hB");
+  RangeMap high_main;
+  RangeMap high_other;
+  ASSERT_TRUE(high_main.AddRangeWithTranslation(UINT64_MAX - 25, 15, "h",
+                                                high_base, false, &high_other));
+  AssertMapEquals(high_main,
+                  {{UINT64_MAX - 25, UINT64_MAX - 20, kNoTranslation, "h"},
+                   {UINT64_MAX - 20, UINT64_MAX - 10, kNoTranslation, "h"}});
+  AssertMapEquals(high_other, {{7005, 7010, kNoTranslation, "h"},
+                               {8000, 8010, kNoTranslation, "h"}});
+
+  RangeMap high_max_main;
+  RangeMap high_max_other;
+  ASSERT_TRUE(high_max_main.AddRangeWithTranslation(
+      UINT64_MAX - 25, 25, "m", high_base, false, &high_max_other));
+  AssertMapEquals(high_max_main,
+                  {{UINT64_MAX - 25, UINT64_MAX - 20, kNoTranslation, "m"},
+                   {UINT64_MAX - 20, UINT64_MAX, kNoTranslation, "m"}});
+  AssertMapEquals(high_max_other, {{7005, 7010, kNoTranslation, "m"},
+                                   {8000, 8020, kNoTranslation, "m"}});
+}
+
 TEST_F(RangeMapTest, UnknownTranslation) {
   map_.AddDualRange(20, 10, 120, "foo");
   CheckConsistency();
