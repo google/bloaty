@@ -42,6 +42,7 @@ third_party {
       "empty CharVector::append memcpy, guard demangleIndex() + 1 signed int "
       "overflow, prevent an EOF pushBack() infinite-loop OOM in "
       "demangleFuncSpecParam, guard AutoDiffSubsetParametersThunk "
-      "optionalGenSig index underflow, and avoid aborting on stray "
-      "DependentGenericParam* nodes."
+      "optionalGenSig index underflow, avoid aborting on stray "
+      "DependentGenericParam* nodes, and handle 3-child "
+      "AttachedMacroExpansion nodes in NodePrinter."
 }

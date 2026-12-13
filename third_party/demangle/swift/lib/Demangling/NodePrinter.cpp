@@ -1633,12 +1633,24 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
                        /*hasName*/ true);
 #define FREESTANDING_MACRO_ROLE(Name, Description)
 #define ATTACHED_MACRO_ROLE(Name, Description, MangledChar)                \
-  case Node::Kind::Name##AttachedMacroExpansion:                           \
+  case Node::Kind::Name##AttachedMacroExpansion: {                         \
+    if (Node->getNumChildren() < 3) {                                      \
+      setInvalid();                                                        \
+      return nullptr;                                                      \
+    }                                                                      \
+    bool hasName = Node->getNumChildren() >= 4;                            \
+    NodePointer macroName = Node->getChild(hasName ? 2 : 1);               \
+    NodePointer discriminator = Node->getChild(hasName ? 3 : 2);           \
+    if (!discriminator->hasIndex()) {                                      \
+      setInvalid();                                                        \
+      return nullptr;                                                      \
+    }                                                                      \
     return printEntity(Node, depth, asPrefixContext,                       \
-                       TypePrinting::NoType, /*hasName*/true,              \
+                       TypePrinting::NoType, hasName,                      \
                        (Description " macro @" +                           \
-                        nodeToString(Node->getChild(2)) + " expansion #"), \
-                       (int)Node->getChild(3)->getIndex() + 1);
+                        nodeToString(macroName) + " expansion #"),         \
+                       (int)discriminator->getIndex() + 1);                \
+  }
 #include "swift/Basic/MacroRoles.def"
   case Node::Kind::FreestandingMacroExpansion:
     return printEntity(Node, depth, asPrefixContext, TypePrinting::NoType,
