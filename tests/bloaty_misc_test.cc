@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "dwarf/debug_info.h"
+#include "dwarf/line_info.h"
 #include "dwarf_constants.h"
 #include "test.h"
 #include "util.h"
@@ -341,6 +342,37 @@ std::string BuildDwarf5Unit(uint8_t unit_type, std::optional<uint64_t> dwo_id,
   return unit;
 }
 
+std::string BuildDwarf4LineTable(const std::vector<uint8_t>& program) {
+  std::string header;
+  header.push_back(0x01);  // minimum_instruction_length = 1.
+  header.push_back(0x01);  // maximum_operations_per_instruction = 1.
+  header.push_back(0x01);  // default_is_stmt = 1.
+  header.push_back(0x00);  // line_base = 0.
+  header.push_back(0x01);  // line_range = 1.
+  header.push_back(0x0d);  // opcode_base = 13.
+  const uint8_t kStdLengths[12] = {0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1};
+  header.append(reinterpret_cast<const char*>(kStdLengths),
+                sizeof(kStdLengths));
+  header.push_back('\0');    // End of include_directories.
+  header.append("a.cc", 5);  // Filename + NUL.
+  header.push_back(0x00);    // directory_index = 0.
+  header.push_back(0x00);    // modified_time = 0.
+  header.push_back(0x00);    // file_size = 0.
+  header.push_back('\0');    // End of file_names.
+
+  std::string body;
+  body.push_back(0x04);  // DWARF version 4 (little-endian).
+  body.push_back(0x00);
+  AppendLE32(&body, static_cast<uint32_t>(header.size()));
+  body.append(header);
+  body.append(reinterpret_cast<const char*>(program.data()), program.size());
+
+  std::string table;
+  AppendLE32(&table, static_cast<uint32_t>(body.size()));
+  table.append(body);
+  return table;
+}
+
 }  // namespace
 
 TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
@@ -537,4 +569,65 @@ TEST(DwarfCUTest, CopyAndMovePreserveSkeleton) {
       main_reader.GetCUIter(bloaty::dwarf::InfoReader::Section::kDebugInfo);
   ASSERT_TRUE(reuse_iter.NextCU(main_reader, &split_copy));
   EXPECT_EQ(&split_copy.skeleton(), &split_copy);
+}
+
+TEST(LineInfoReaderTest, UnknownExtendedOpcodeSkipLengthAndZeroLength) {
+  using dwarf2reader::DW_LNE_end_sequence;
+  using dwarf2reader::DW_LNE_set_address;
+  using dwarf2reader::DW_LNS_copy;
+  using dwarf2reader::DW_LNS_extended_op;
+
+  auto run_program = [](const std::vector<uint8_t>& program,
+                        uint64_t expected_addr) {
+    const std::string table = BuildDwarf4LineTable(program);
+    bloaty::dwarf::File file{};
+    file.debug_line = table;
+    file.endian = bloaty::Endian::kLittle;
+    bloaty::dwarf::LineInfoReader reader(file);
+    reader.SeekToOffset(0, /*address_size=*/4, /*str_offsets_base=*/0);
+    ASSERT_TRUE(reader.ReadLineInfo());
+    EXPECT_EQ(reader.lineinfo().address, expected_addr);
+    EXPECT_FALSE(reader.lineinfo().end_sequence);
+    ASSERT_TRUE(reader.ReadLineInfo());
+    EXPECT_EQ(reader.lineinfo().address, expected_addr);
+    EXPECT_TRUE(reader.lineinfo().end_sequence);
+    EXPECT_FALSE(reader.ReadLineInfo());
+  };
+
+  // Unknown extended opcode with len == 1 (0 operand bytes).
+  run_program({DW_LNS_extended_op, 1, 0x80, DW_LNS_extended_op, 5,
+               DW_LNE_set_address, 0x00, 0x10, 0x00, 0x00, DW_LNS_copy,
+               DW_LNS_extended_op, 1, DW_LNE_end_sequence},
+              0x1000ULL);
+
+  // Unknown extended opcode with len == 3 (2 operand bytes).
+  run_program({DW_LNS_extended_op, 3, 0x81, 0xaa, 0xbb, DW_LNS_extended_op, 5,
+               DW_LNE_set_address, 0x00, 0x20, 0x00, 0x00, DW_LNS_copy,
+               DW_LNS_extended_op, 1, DW_LNE_end_sequence},
+              0x2000ULL);
+
+  // Unknown extended opcode with len == 1 right at EOF must not overrun.
+  {
+    const std::string table =
+        BuildDwarf4LineTable({DW_LNS_extended_op, 1, 0x82});
+    bloaty::dwarf::File file{};
+    file.debug_line = table;
+    file.endian = bloaty::Endian::kLittle;
+    bloaty::dwarf::LineInfoReader reader(file);
+    reader.SeekToOffset(0, /*address_size=*/4, /*str_offsets_base=*/0);
+    EXPECT_FALSE(reader.ReadLineInfo());
+  }
+
+  // Extended opcode with len == 0 is invalid (length includes the opcode byte).
+  for (uint8_t next_byte : {static_cast<uint8_t>(DW_LNE_end_sequence),
+                            static_cast<uint8_t>(0x80)}) {
+    const std::string table =
+        BuildDwarf4LineTable({DW_LNS_extended_op, 0, next_byte});
+    bloaty::dwarf::File file{};
+    file.debug_line = table;
+    file.endian = bloaty::Endian::kLittle;
+    bloaty::dwarf::LineInfoReader reader(file);
+    reader.SeekToOffset(0, /*address_size=*/4, /*str_offsets_base=*/0);
+    EXPECT_THROW(reader.ReadLineInfo(), bloaty::Error);
+  }
 }
