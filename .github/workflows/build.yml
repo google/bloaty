@@ -30,6 +30,8 @@ permissions:
 
 env:
   LLVM_REF: llvmorg-22.1.8
+  CCACHE_VERSION: "4.13.6"
+  CCACHE_SHA256_WIN64: "3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380"
 
 jobs:
   llvm-tools-windows:
@@ -192,29 +194,20 @@ jobs:
 
       - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bloaty
+          submodules: recursive
+          persist-credentials: false
+
       - name: Install ccache
-        shell: pwsh
-        env:
-          CCACHE_VERSION: "4.13.6"
-          CCACHE_SHA256: "3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380"
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Get-Command ccache -ErrorAction SilentlyContinue)) {
-            $url = "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/ccache-$env:CCACHE_VERSION-windows-x86_64.zip"
-            $zip = Join-Path $env:RUNNER_TEMP "ccache-$env:CCACHE_VERSION.zip"
-            $dest = Join-Path $env:RUNNER_TEMP "ccache-$env:CCACHE_VERSION"
-            Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 3
-            $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($hash -ne $env:CCACHE_SHA256) {
-              throw "ccache SHA-256 mismatch: expected $env:CCACHE_SHA256, got $hash"
-            }
-            if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-            Expand-Archive -Path $zip -DestinationPath $dest -Force
-            $exe = Get-ChildItem -Path $dest -Recurse -Filter ccache.exe | Select-Object -First 1
-            if (-not $exe) { throw "ccache.exe not found under $dest" }
-            Add-Content -Path $env:GITHUB_PATH -Value $exe.Directory.FullName
-            Remove-Item -Force $zip
-          }
+        uses: ./bloaty/.github/actions/fetch-zip-binary
+        with:
+          url: https://github.com/ccache/ccache/releases/download/v${{ env.CCACHE_VERSION }}/ccache-${{ env.CCACHE_VERSION }}-windows-x86_64.zip
+          sha256: ${{ env.CCACHE_SHA256_WIN64 }}
+          binary: ccache.exe
+          dest: ccache
+          add-to-path: "true"
 
       - uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
         with:
@@ -226,12 +219,6 @@ jobs:
           path: ${{ github.workspace }}/llvm-tools
           key: llvm-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.LLVM_REF }}
           fail-on-cache-miss: true
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: bloaty
-          submodules: recursive
-          persist-credentials: false
       - name: configure
         run: >
           cmake -B build/bloaty
