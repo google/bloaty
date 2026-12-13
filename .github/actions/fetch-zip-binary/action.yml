@@ -1,0 +1,110 @@
+name: Fetch zip binary
+description: Download, SHA-256-verify, and extract a single executable from a release zip.
+
+inputs:
+  url:
+    description: HTTPS URL of the release zip archive.
+    required: true
+  sha256:
+    description: Expected lowercase hex SHA-256 digest of the zip archive.
+    required: true
+  binary:
+    description: Executable filename to extract (e.g., protoc, protoc.exe, ccache.exe).
+    required: true
+  dest:
+    description: Subdirectory name under RUNNER_TEMP to place the extracted executable.
+    required: true
+  add-to-path:
+    description: Set to 'true' to append the destination directory to GITHUB_PATH.
+    required: false
+    default: "false"
+  env-var:
+    description: Optional GITHUB_ENV variable name to receive the executable path.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify binary (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        FETCH_URL: ${{ inputs.url }}
+        FETCH_SHA256: ${{ inputs.sha256 }}
+        FETCH_BINARY: ${{ inputs.binary }}
+        FETCH_DEST: ${{ inputs.dest }}
+        FETCH_ADD_TO_PATH: ${{ inputs.add-to-path }}
+        FETCH_ENV_VAR: ${{ inputs.env-var }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $zip = Join-Path $env:RUNNER_TEMP "$env:FETCH_DEST.zip"
+        $stage = Join-Path $env:RUNNER_TEMP "$env:FETCH_DEST-stage"
+        $dest = Join-Path $env:RUNNER_TEMP $env:FETCH_DEST
+        Invoke-WebRequest -Uri $env:FETCH_URL -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 3
+        $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne $env:FETCH_SHA256.ToLowerInvariant()) {
+          throw "$env:FETCH_BINARY SHA-256 mismatch: expected $env:FETCH_SHA256, got $hash"
+        }
+        if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+        if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+        New-Item -ItemType Directory -Force -Path $dest | Out-Null
+        Expand-Archive -Path $zip -DestinationPath $stage -Force
+        $found = Get-ChildItem -Path $stage -Recurse -File -Filter $env:FETCH_BINARY | Select-Object -First 1
+        if (-not $found) { throw "$env:FETCH_BINARY not found in $env:FETCH_URL" }
+        $out = Join-Path $dest $env:FETCH_BINARY
+        Copy-Item -Force $found.FullName $out
+        Remove-Item -Recurse -Force $zip, $stage
+        & $out --version
+        if ($env:FETCH_ADD_TO_PATH -eq 'true') {
+          Add-Content -Path $env:GITHUB_PATH -Value $dest
+        }
+        if ($env:FETCH_ENV_VAR) {
+          $cmakePath = $out -replace '\\', '/'
+          Add-Content -Path $env:GITHUB_ENV -Value "$env:FETCH_ENV_VAR=$cmakePath"
+        }
+
+    - name: Download and verify binary (Unix)
+      if: runner.os != 'Windows'
+      shell: bash
+      env:
+        FETCH_URL: ${{ inputs.url }}
+        FETCH_SHA256: ${{ inputs.sha256 }}
+        FETCH_BINARY: ${{ inputs.binary }}
+        FETCH_DEST: ${{ inputs.dest }}
+        FETCH_ADD_TO_PATH: ${{ inputs.add-to-path }}
+        FETCH_ENV_VAR: ${{ inputs.env-var }}
+      run: |
+        set -euo pipefail
+        zip="${RUNNER_TEMP}/${FETCH_DEST}.zip"
+        stage="${RUNNER_TEMP}/${FETCH_DEST}-stage"
+        dest="${RUNNER_TEMP}/${FETCH_DEST}"
+        curl -fsSL --retry 5 --retry-delay 3 -o "$zip" "$FETCH_URL"
+        if command -v sha256sum >/dev/null 2>&1; then
+          actual="$(sha256sum "$zip" | awk '{print $1}')"
+        else
+          actual="$(shasum -a 256 "$zip" | awk '{print $1}')"
+        fi
+        if [ "$actual" != "$FETCH_SHA256" ]; then
+          echo "${FETCH_BINARY} SHA-256 mismatch: expected ${FETCH_SHA256}, got ${actual}" >&2
+          exit 1
+        fi
+        rm -rf "$stage" "$dest"
+        mkdir -p "$dest"
+        unzip -q "$zip" -d "$stage"
+        found="$(find "$stage" -type f -name "$FETCH_BINARY" | head -n 1)"
+        if [ -z "$found" ]; then
+          echo "${FETCH_BINARY} not found in ${FETCH_URL}" >&2
+          exit 1
+        fi
+        out="${dest}/${FETCH_BINARY}"
+        cp "$found" "$out"
+        chmod 755 "$out"
+        rm -rf "$zip" "$stage"
+        "$out" --version
+        if [ "$FETCH_ADD_TO_PATH" = "true" ]; then
+          echo "$dest" >> "$GITHUB_PATH"
+        fi
+        if [ -n "$FETCH_ENV_VAR" ]; then
+          echo "${FETCH_ENV_VAR}=${out}" >> "$GITHUB_ENV"
+        fi
