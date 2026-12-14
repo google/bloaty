@@ -1,0 +1,22 @@
+# Test that a VM range of size >= 2^63 is rejected instead of wrapping to a
+# negative signed total in Rollup.
+
+# RUN: %yaml2obj %s -o %t.elf
+# RUN: not %bloaty %t.elf -d sections 2>&1 | %FileCheck %s
+
+# CHECK: bloaty: size 9223372036854775808 exceeds int64_t max
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_R, PF_W ]
+    VAddr:           0x1000
+    FileSize:        0
+    MemSize:         0x8000000000000000
+    Align:           0x1000
+...
