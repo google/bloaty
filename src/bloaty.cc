@@ -275,8 +275,11 @@ class Rollup {
 
   void AddSizes(const std::vector<std::string>& names, uint64_t size,
                 bool is_vmsize) {
+    if (size > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+      THROWF("size $0 exceeds int64_t max", size);
+    }
     // We start at 1 to exclude the base map (see base_map_).
-    AddInternal(names, 1, size, is_vmsize);
+    AddInternal(names, 1, static_cast<int64_t>(size), is_vmsize);
   }
 
   // Prints a graphical representation of the rollup.
@@ -360,7 +363,7 @@ class Rollup {
   // Adds "size" bytes to the rollup under the label names[i].
   // If there are more entries names[i+1, i+2, etc] add them to sub-rollups.
   void AddInternal(const std::vector<std::string>& names, size_t i,
-                   uint64_t size, bool is_vmsize) {
+                   int64_t size, bool is_vmsize) {
     if (filter_regex_ != nullptr) {
       // filter_regex_ is only set in the root rollup, which checks the visible
       // label hierarchy (starting at i, skipping the base map at names[0]) for
