@@ -24,6 +24,7 @@
 #include <optional>
 #include <stack>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -773,7 +774,8 @@ static void ReadDWARFDebugInfo(dwarf::InfoReader& reader,
     std::string dwo_path = ConstructDwoPath(dwo_info);
     if (!dwo_path.empty() && &cu == &cu.skeleton()) {
       // Check if DWO file exists before trying to open it
-      if (!std::filesystem::exists(dwo_path)) {
+      std::error_code ec;
+      if (!std::filesystem::exists(dwo_path, ec) || ec) {
         fprintf(stderr, "Warning: DWO file not found: %s\n", dwo_path.c_str());
         continue;
       }
