@@ -1297,7 +1297,9 @@ static void ReadELFSegments(RangeSink* sink) {
 void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf,
                        RangeSink* sink) {
   ElfFile elf(file.data());
-  assert(elf.IsOpen());
+  if (!elf.IsOpen()) {
+    THROWF("Not an ELF file: $0", file.filename());
+  }
   dwarf->file = &file;
   dwarf->open = &ReadDWARFSections;
   dwarf->endian = elf.endian();
