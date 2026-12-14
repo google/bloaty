@@ -43,14 +43,14 @@ namespace {
 
 struct ByteSwapFunc {
   template <class T>
-  T operator()(T val) {
+  constexpr T operator()(T val) {
     return ByteSwap(val);
   }
 };
 
 struct NullFunc {
   template <class T>
-  T operator()(T val) {
+  constexpr T operator()(T val) {
     return val;
   }
 };
@@ -327,22 +327,83 @@ struct SymMunger {
   }
 };
 
+// ELF32 packs r_info as a 24-bit symbol index and an 8-bit type, while ELF64
+// uses 32 bits for each. Zero-extending the 32-bit value would leave the symbol
+// index in the wrong bits, so unpack it and repack it in the ELF64 layout.
+constexpr Elf64_Xword WidenRelInfo(Elf32_Word info) {
+  return ELF64_R_INFO(static_cast<Elf64_Xword>(ELF32_R_SYM(info)),
+                      ELF32_R_TYPE(info));
+}
+
 struct RelMunger {
-  template <class From, class Func>
-  void operator()(const From& from, Elf64_Rel* to, Func func) {
+  template <class Func>
+  constexpr void operator()(const Elf32_Rel& from, Elf64_Rel* to, Func func) {
+    to->r_offset = func(from.r_offset);
+    to->r_info = WidenRelInfo(func(from.r_info));
+  }
+
+  template <class Func>
+  constexpr void operator()(const Elf64_Rel& from, Elf64_Rel* to, Func func) {
     to->r_offset = func(from.r_offset);
     to->r_info = func(from.r_info);
   }
 };
 
 struct RelaMunger {
-  template <class From, class Func>
-  void operator()(const From& from, Elf64_Rela* to, Func func) {
+  template <class Func>
+  constexpr void operator()(const Elf32_Rela& from, Elf64_Rela* to, Func func) {
+    to->r_offset = func(from.r_offset);
+    to->r_info = WidenRelInfo(func(from.r_info));
+    to->r_addend = func(from.r_addend);
+  }
+
+  template <class Func>
+  constexpr void operator()(const Elf64_Rela& from, Elf64_Rela* to, Func func) {
     to->r_offset = func(from.r_offset);
     to->r_info = func(from.r_info);
     to->r_addend = func(from.r_addend);
   }
 };
+
+// Compile-time checks that 32-bit relocations keep their symbol index and type
+// when widened, in both byte orders, and that 64-bit ones are only swapped.
+template <class Munger, class To, class From, class Func>
+constexpr To MungeForCheck(const From& from, Func func) {
+  To to{};
+  Munger()(from, &to, func);
+  return to;
+}
+
+constexpr Elf64_Rel kWidenedRel = MungeForCheck<RelMunger, Elf64_Rel>(
+    Elf32_Rel{0x10, ELF32_R_INFO(5, 2)}, NullFunc());
+static_assert(ELF64_R_SYM(kWidenedRel.r_info) == 5);
+static_assert(ELF64_R_TYPE(kWidenedRel.r_info) == 2);
+static_assert(MungeForCheck<RelMunger, Elf64_Rel>(
+                  Elf32_Rel{0x10, ELF32_R_INFO(0xffffffu, 0xff)}, NullFunc())
+                  .r_info == ELF64_R_INFO(Elf64_Xword{0xffffff}, 0xff));
+static_assert(MungeForCheck<RelMunger, Elf64_Rel>(
+                  Elf32_Rel{ByteSwap(Elf32_Addr{0x10}),
+                            ByteSwap(Elf32_Word{ELF32_R_INFO(5, 2)})},
+                  ByteSwapFunc())
+                  .r_info == ELF64_R_INFO(Elf64_Xword{5}, 2));
+static_assert(MungeForCheck<RelaMunger, Elf64_Rela>(
+                  Elf32_Rela{0x10, ELF32_R_INFO(7, 1), -4}, NullFunc())
+                  .r_info == ELF64_R_INFO(Elf64_Xword{7}, 1));
+static_assert(MungeForCheck<RelaMunger, Elf64_Rela>(
+                  Elf32_Rela{0x10, ELF32_R_INFO(7, 1), -4}, NullFunc())
+                  .r_addend == -4);
+static_assert(MungeForCheck<RelaMunger, Elf64_Rela>(
+                  Elf32_Rela{ByteSwap(Elf32_Addr{0x10}),
+                             ByteSwap(Elf32_Word{ELF32_R_INFO(7, 1)}),
+                             ByteSwap(Elf32_Sword{-4})},
+                  ByteSwapFunc())
+                  .r_info == ELF64_R_INFO(Elf64_Xword{7}, 1));
+static_assert(MungeForCheck<RelaMunger, Elf64_Rela>(
+                  Elf64_Rela{ByteSwap(Elf64_Addr{0x10}),
+                             ByteSwap(ELF64_R_INFO(Elf64_Xword{7}, 1)),
+                             ByteSwap(Elf64_Sxword{-4})},
+                  ByteSwapFunc())
+                  .r_info == ELF64_R_INFO(Elf64_Xword{7}, 1));
 
 struct NoteMunger {
   template <class From, class Func>
