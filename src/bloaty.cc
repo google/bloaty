@@ -123,11 +123,12 @@ int SignOf(long val) {
   }
 }
 
-static std::string CSVEscape(string_view str) {
+static std::string CSVEscape(string_view str, bool tabs) {
+  const char separator = tabs ? '\t' : ',';
   bool need_escape = false;
 
   for (char ch : str) {
-    if (ch == '"' || ch == ',') {
+    if (ch == '"' || ch == '\r' || ch == '\n' || ch == separator) {
       need_escape = true;
       break;
     }
@@ -891,11 +892,7 @@ void RollupOutput::PrintTreeToCSV(const RollupRow& row,
                                   std::vector<std::string> parent_labels,
                                   std::ostream* out, bool tabs,
                                   bool csvDiff) const {
-  if (tabs) {
-    parent_labels.push_back(row.name);
-  } else {
-    parent_labels.push_back(CSVEscape(row.name));
-  }
+  parent_labels.push_back(CSVEscape(row.name, tabs));
 
   if (row.sorted_children.size() > 0) {
     for (const auto& child_row : row.sorted_children) {
