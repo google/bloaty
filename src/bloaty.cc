@@ -39,6 +39,7 @@ typedef size_t z_size_t;
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -1772,13 +1773,14 @@ std::filesystem::path Bloaty::GetDsymInternalPath(
 // they expect it to work and want to know immediately if there are problems.
 void Bloaty::AddDsymFilename(const Options& options,
                              const std::string& filename) {
-  if (!std::filesystem::exists(filename)) {
+  std::error_code ec;
+  if (!std::filesystem::exists(filename, ec) || ec) {
     THROWF("couldn't open '$0'", filename.c_str());
   }
 
   std::filesystem::path dsym_bundle(filename);
   // Only support dSYM bundles
-  if (std::filesystem::is_directory(dsym_bundle)) {
+  if (std::filesystem::is_directory(dsym_bundle, ec) && !ec) {
     bool found_any = false;
     for (const auto& binary_filename : options.filename()) {
       std::filesystem::path binary_name =
@@ -1786,7 +1788,7 @@ void Bloaty::AddDsymFilename(const Options& options,
       std::filesystem::path dsym_file =
           GetDsymInternalPath(dsym_bundle, binary_name.string());
 
-      if (std::filesystem::exists(dsym_file)) {
+      if (std::filesystem::exists(dsym_file, ec) && !ec) {
         if (TryValidateAndAddDsym(dsym_file.string(), binary_filename,
                                   /*strict_validation=*/true)) {
           found_any = true;
@@ -1823,7 +1825,8 @@ void Bloaty::TryAutoLoadDsym(const std::string& binary_path,
 
   std::filesystem::path dsym_file = ConstructDsymPath(binary_path);
 
-  if (std::filesystem::exists(dsym_file)) {
+  std::error_code ec;
+  if (std::filesystem::exists(dsym_file, ec) && !ec) {
     // Use non-strict validation because auto-loading is speculative
     // GetObjectFile() will throw if the file isn't a valid Mach-O and
     // we want auto-loading to silently fail rather than break analysis.

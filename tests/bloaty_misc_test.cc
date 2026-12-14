@@ -314,7 +314,9 @@ namespace {
 
 class MemoryInputFile : public bloaty::InputFile {
  public:
-  explicit MemoryInputFile(std::string_view data) : InputFile("mem") {
+  explicit MemoryInputFile(std::string_view data,
+                           std::string_view filename = "mem")
+      : InputFile(filename) {
     data_ = data;
   }
   bool TryOpen(std::string_view, std::unique_ptr<bloaty::InputFile>&) override {
@@ -650,4 +652,83 @@ TEST(DisassembleTest, ReferenceScanRequiresX86_64) {
   EXPECT_FALSE(bloaty::CanDisassembleFindReferences(CS_ARCH_X86, CS_MODE_32));
   EXPECT_FALSE(bloaty::CanDisassembleFindReferences(CS_ARCH_ARM64,
                                                     CS_MODE_LITTLE_ENDIAN));
+}
+
+// Uses an in-memory Mach-O with LC_UUID and a custom InputFileFactory to avoid
+// creating paths past Windows MAX_PATH (tests/lit.cfg defines no POSIX gate).
+TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
+  class SingleBufferFileFactory : public bloaty::InputFileFactory {
+   public:
+    explicit SingleBufferFileFactory(std::string_view data) : data_(data) {}
+    std::unique_ptr<bloaty::InputFile> OpenFile(
+        const std::string& filename) const override {
+      return std::make_unique<MemoryInputFile>(data_, filename);
+    }
+
+   private:
+    std::string_view data_;
+  };
+
+  std::string macho;
+  // mach_header_64 (32 bytes): MH_MAGIC_64, CPU_TYPE_X86_64, subtype 3,
+  // MH_EXECUTE, 1 load command (24-byte LC_UUID).
+  AppendLE32(&macho, 0xfeedfacf);
+  AppendLE32(&macho, 0x01000007);
+  AppendLE32(&macho, 3);
+  AppendLE32(&macho, 2);
+  AppendLE32(&macho, 1);
+  AppendLE32(&macho, 24);
+  AppendLE32(&macho, 0);
+  AppendLE32(&macho, 0);
+  // uuid_command (24 bytes): LC_UUID (0x1b), cmdsize 24, 16-byte UUID.
+  AppendLE32(&macho, 0x1b);
+  AppendLE32(&macho, 24);
+  AppendLE32(&macho, 0x01020304);
+  AppendLE32(&macho, 0x05060708);
+  AppendLE32(&macho, 0x090a0b0c);
+  AppendLE32(&macho, 0x0d0e0f10);
+
+  SingleBufferFileFactory factory(macho);
+  const std::string long_name(300, 'b');
+
+  // Auto-load probe (TryAutoLoadDsym) silently ignores an unprobable path.
+  {
+    bloaty::Options options;
+    options.add_filename(long_name);
+    options.add_data_source("segments");
+    bloaty::OutputOptions output_options;
+    bloaty::RollupOutput output;
+    std::string error;
+    EXPECT_TRUE(
+        bloaty::BloatyMain(options, factory, output_options, &output, &error))
+        << error;
+  }
+
+  // Explicit --dsym with an unprobable bundle path returns a normal error.
+  {
+    bloaty::Options options;
+    options.add_filename("short");
+    options.add_dsym_path(long_name);
+    options.add_data_source("segments");
+    bloaty::OutputOptions output_options;
+    bloaty::RollupOutput output;
+    std::string error;
+    EXPECT_FALSE(
+        bloaty::BloatyMain(options, factory, output_options, &output, &error));
+    EXPECT_NE(error.find("couldn't open"), std::string::npos) << error;
+  }
+
+  // Explicit --dsym bundle directory skips an unprobable internal binary path.
+  {
+    bloaty::Options options;
+    options.add_filename(long_name);
+    options.add_dsym_path(".");
+    options.add_data_source("segments");
+    bloaty::OutputOptions output_options;
+    bloaty::RollupOutput output;
+    std::string error;
+    EXPECT_TRUE(
+        bloaty::BloatyMain(options, factory, output_options, &output, &error))
+        << error;
+  }
 }
