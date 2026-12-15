@@ -402,7 +402,7 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
   bloaty::Options options;
   MemoryInputFile file(file_data);
   bloaty::RangeSink sink(&file, options, bloaty::DataSource::kSections,
-                         &translator, nullptr);
+                         &translator);
 
   auto expect_translate_error = [](bloaty::RangeSink& s, const char* ptr,
                                    std::string_view expected_offset,
@@ -455,7 +455,7 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
   MemoryInputFile null_empty_file{std::string_view()};
   bloaty::RangeSink null_empty_sink(&null_empty_file, options,
                                     bloaty::DataSource::kSections,
-                                    &empty_translator, nullptr);
+                                    &empty_translator);
   expect_translate_error(null_empty_sink, nullptr, "file offset (0)",
                          "contains: false");
   expect_translate_error(null_empty_sink, unrelated.data(), "file offset (0)",
@@ -465,7 +465,7 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
   MemoryInputFile nonnull_empty_file(std::string_view(empty_buf, 0));
   bloaty::RangeSink nonnull_empty_sink(&nonnull_empty_file, options,
                                        bloaty::DataSource::kSections,
-                                       &empty_translator, nullptr);
+                                       &empty_translator);
   expect_translate_error(nonnull_empty_sink, empty_buf, "file offset (0)",
                          "contains: false");
   expect_translate_error(nonnull_empty_sink, nullptr, "file offset (0)",

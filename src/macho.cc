@@ -681,8 +681,7 @@ static void AddMachOFallback(RangeSink* sink) {
 }
 
 template <class Segment, class Section>
-void ReadDebugSectionsFromSegment(LoadCommand cmd, dwarf::File* dwarf,
-                                  RangeSink* sink) {
+void ReadDebugSectionsFromSegment(LoadCommand cmd, dwarf::File* dwarf) {
   auto segment = ReadStructAndAdvance<Segment>(&cmd.command_data);
   string_view segname = ArrayToStr(segment.segname, 16);
 
@@ -726,29 +725,28 @@ void ReadDebugSectionsFromSegment(LoadCommand cmd, dwarf::File* dwarf,
         continue;
       }
       auto uncompressed_size = ReadBigEndian<uint64_t>(&contents);
-      *member = sink->ZlibDecompress(contents, uncompressed_size);
+      *member =
+          ZlibDecompress(contents, uncompressed_size, &dwarf->owned_buffers);
     }
   }
 }
 
 static void ReadDebugSectionsFromMachO(const InputFile& file,
-                                       dwarf::File* dwarf, RangeSink* sink) {
+                                       dwarf::File* dwarf) {
   dwarf->file = &file;
   dwarf->open = &ReadDebugSectionsFromMachO;
   dwarf->endian = GetMachineEndian();
-  ForEachLoadCommand(
-      file.data(), nullptr, [dwarf, sink](const LoadCommand& cmd) {
-        switch (cmd.cmd) {
-          case LC_SEGMENT_64:
-            ReadDebugSectionsFromSegment<segment_command_64, section_64>(
-                cmd, dwarf, sink);
-            break;
-          case LC_SEGMENT:
-            ReadDebugSectionsFromSegment<segment_command, section>(cmd, dwarf,
-                                                                   sink);
-            break;
-        }
-      });
+  ForEachLoadCommand(file.data(), nullptr, [dwarf](const LoadCommand& cmd) {
+    switch (cmd.cmd) {
+      case LC_SEGMENT_64:
+        ReadDebugSectionsFromSegment<segment_command_64, section_64>(cmd,
+                                                                     dwarf);
+        break;
+      case LC_SEGMENT:
+        ReadDebugSectionsFromSegment<segment_command, section>(cmd, dwarf);
+        break;
+    }
+  });
 }
 
 class MachOObjectFile : public ObjectFile {
@@ -792,12 +790,12 @@ class MachOObjectFile : public ObjectFile {
           NameMunger empty_munger;
           RangeSink symbol_sink(&sink->input_file(), sink->options(),
                                 DataSource::kRawSymbols,
-                                &sinks[0]->MapAtIndex(0), nullptr);
+                                &sinks[0]->MapAtIndex(0));
           symbol_sink.AddOutput(&symbol_map, &empty_munger);
           ParseSymbols(debug_file().file_data().data(), &symbol_sink);
           AddMachOFallback(&symbol_sink);
           dwarf::File dwarf;
-          ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf, sink);
+          ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf);
           ReadDWARFCompileUnits(dwarf, symbol_map, sink);
           ParseSymbols(sink->input_file().data(), sink);
           break;
@@ -805,7 +803,7 @@ class MachOObjectFile : public ObjectFile {
         case DataSource::kInlines: {
           CheckNotObject("inlines", sink);
           dwarf::File dwarf;
-          ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf, sink);
+          ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf);
           ReadDWARFInlines(dwarf, sink, true);
           break;
         }

@@ -782,7 +782,7 @@ static void ReadDWARFDebugInfo(dwarf::InfoReader& reader,
 
       auto file = MmapInputFileFactory().OpenFile(dwo_path);
       dwarf::File dwo_dwarf;
-      cu.dwarf().open(*file, &dwo_dwarf, sink);
+      cu.dwarf().open(*file, &dwo_dwarf);
       ReadDWARFCompileUnits(dwo_dwarf, symbol_map, &cu, sink);
     }
 
