@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <limits>
 #include <map>
 #include <memory>
@@ -344,6 +345,24 @@ void AppendLE32(std::string* out, uint32_t value) {
   }
 }
 
+// Minimal 64-bit Mach-O executable with a single LC_UUID load command.
+// Pass uuid_cmdsize < 24 to make GetBuildId() fail on a truncated UUID.
+std::string BuildMachOWithUuid(uint32_t uuid_cmdsize = 24) {
+  std::string macho;
+  AppendLE32(&macho, 0xfeedfacf);    // MH_MAGIC_64
+  AppendLE32(&macho, 0x01000007);    // CPU_TYPE_X86_64
+  AppendLE32(&macho, 3);             // cpusubtype
+  AppendLE32(&macho, 2);             // MH_EXECUTE
+  AppendLE32(&macho, 1);             // ncmds
+  AppendLE32(&macho, uuid_cmdsize);  // sizeofcmds
+  AppendLE32(&macho, 0);             // flags
+  AppendLE32(&macho, 0);             // reserved
+  AppendLE32(&macho, 0x1b);          // LC_UUID
+  AppendLE32(&macho, uuid_cmdsize);  // cmdsize
+  macho.append(uuid_cmdsize - 8, '\x42');
+  return macho;
+}
+
 void AppendLE64(std::string* out, uint64_t value) {
   for (int i = 0; i < 8; ++i) {
     out->push_back(static_cast<char>((value >> (8 * i)) & 0xff));
@@ -671,24 +690,7 @@ TEST(DisassembleTest, ReferenceScanRequiresX86_64) {
 // Uses an in-memory Mach-O with LC_UUID and a custom InputFileFactory to avoid
 // creating paths past Windows MAX_PATH (tests/lit.cfg defines no POSIX gate).
 TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
-  std::string macho;
-  // mach_header_64 (32 bytes): MH_MAGIC_64, CPU_TYPE_X86_64, subtype 3,
-  // MH_EXECUTE, 1 load command (24-byte LC_UUID).
-  AppendLE32(&macho, 0xfeedfacf);
-  AppendLE32(&macho, 0x01000007);
-  AppendLE32(&macho, 3);
-  AppendLE32(&macho, 2);
-  AppendLE32(&macho, 1);
-  AppendLE32(&macho, 24);
-  AppendLE32(&macho, 0);
-  AppendLE32(&macho, 0);
-  // uuid_command (24 bytes): LC_UUID (0x1b), cmdsize 24, 16-byte UUID.
-  AppendLE32(&macho, 0x1b);
-  AppendLE32(&macho, 24);
-  AppendLE32(&macho, 0x01020304);
-  AppendLE32(&macho, 0x05060708);
-  AppendLE32(&macho, 0x090a0b0c);
-  AppendLE32(&macho, 0x0d0e0f10);
+  const std::string macho = BuildMachOWithUuid();
 
   const std::string long_name(300, 'b');
   MapFileFactory factory({{long_name, macho}, {"short", macho}});
@@ -1080,4 +1082,38 @@ TEST(ObjectFileTest, SupportsDataSourceContract) {
   wasm->set_debug_file(sm.get());
   EXPECT_TRUE(wasm->SupportsDataSource(DataSource::kCompileUnits));
   EXPECT_TRUE(wasm->SupportsDataSource(DataSource::kInlines));
+}
+
+TEST(SingleOpenTest, OpensOnceAndProbesDsymOnlyForMachO) {
+  auto run = [](const MapFileFactory& factory, const char* filename) {
+    bloaty::AnalysisOptions options;
+    options.filenames.push_back(filename);
+    options.data_sources.push_back("segments");
+    bloaty::RollupOutput output;
+    std::string error;
+    EXPECT_TRUE(bloaty::BloatyMain(options, factory, bloaty::OutputOptions(),
+                                   &output, &error))
+        << error;
+  };
+
+  // Non-Mach-O input: opened once, no .dSYM probe.
+  MapFileFactory wasm({{"in.wasm", std::string("\0asm\x01\0\0\0", 8)}});
+  run(wasm, "in.wasm");
+  EXPECT_EQ(wasm.opened, (std::vector<std::string>{"in.wasm"}));
+
+  const std::string dsym = (std::filesystem::path("app.dSYM") / "Contents" /
+                            "Resources" / "DWARF" / "app")
+                               .string();
+
+  // Mach-O without .dSYM: 1 open, 1 probe, truncated LC_UUID not parsed.
+  MapFileFactory macho_no_dsym(
+      {{"app", BuildMachOWithUuid(/*uuid_cmdsize=*/12)}});
+  run(macho_no_dsym, "app");
+  EXPECT_EQ(macho_no_dsym.opened, (std::vector<std::string>{"app", dsym}));
+
+  // Mach-O with matching .dSYM: each opened once (no re-opens).
+  const std::string macho = BuildMachOWithUuid();
+  MapFileFactory macho_with_dsym({{"app", macho}, {dsym, macho}});
+  run(macho_with_dsym, "app");
+  EXPECT_EQ(macho_with_dsym.opened, (std::vector<std::string>{"app", dsym}));
 }

@@ -2,6 +2,7 @@
 
 # RUN: %yaml2obj %s -o %t.binary
 # RUN: %bloaty %t.binary -d segments 2>&1 | %FileCheck --implicit-check-not="runtime error:" %s
+# RUN: %bloaty %t.binary --debug-file=%t.binary -d segments 2>&1 | %FileCheck --implicit-check-not="runtime error:" %s
 
 # CHECK:      0.0% 0 100.0% 4.00Ki __TEXT
 # CHECK-NEXT: 100.0% 137 0.0% 0 [Mach-O Headers]
