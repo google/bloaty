@@ -1,0 +1,49 @@
+# A universal binary is not an object file.  Bloaty used to read a
+# mach_header from the start of the file, where a universal binary has its
+# fat header and first fat_arch.
+
+# A fat header without slices is shorter than a mach_header.
+# RUN: %yaml2obj --docnum=1 %s -o %t.empty
+# RUN: not %bloaty %t.empty -d compileunits 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.empty -d inlines 2>&1 | %FileCheck --check-prefix=INLINES %s
+
+# The cpusubtype of the first slice sits where mach_header has its filetype.
+# 0x01000000 in the big-endian fat header reads as MH_OBJECT there.
+# RUN: %yaml2obj --docnum=2 %s -o %t.fat
+# RUN: not %bloaty %t.fat -d compileunits 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.fat -d inlines 2>&1 | %FileCheck --check-prefix=INLINES %s
+
+# CU: {{^}}bloaty: missing debug info{{$}}
+# INLINES: {{^}}bloaty: no debug info{{$}}
+
+--- !fat-mach-o
+FatHeader:
+  magic:     0xCAFEBABE
+  nfat_arch: 0
+FatArchs: []
+Slices: []
+...
+
+--- !fat-mach-o
+FatHeader:
+  magic:     0xCAFEBABE
+  nfat_arch: 1
+FatArchs:
+  - cputype:    0x01000007
+    cpusubtype: 0x01000000
+    offset:     0x1000
+    size:       32
+    align:      12
+Slices:
+  - !mach-o
+    IsLittleEndian: true
+    FileHeader:
+      magic:      0xFEEDFACF
+      cputype:    0x01000007
+      cpusubtype: 0x00000003
+      filetype:   0x00000002
+      ncmds:      0
+      sizeofcmds: 0
+      flags:      0x00000000
+      reserved:   0x00000000
+...
