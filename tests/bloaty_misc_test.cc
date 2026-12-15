@@ -1044,3 +1044,40 @@ TEST(ScanObjectFileTest, MatchesBloatyMain) {
   EXPECT_THROW(bloaty::ScanObjectFile(*file, unsupported, &err_out),
                bloaty::Error);
 }
+
+TEST(ObjectFileTest, SupportsDataSourceContract) {
+  using bloaty::DataSource;
+  using std::string_view_literals::operator""sv;
+  auto open = [](std::string_view data) {
+    std::unique_ptr<bloaty::InputFile> in =
+        std::make_unique<MemoryInputFile>(data);
+    return bloaty::TryOpenObjectFile(in);
+  };
+
+  auto ar = open("!<arch>\n"sv);
+  ASSERT_NE(ar, nullptr);
+  EXPECT_TRUE(ar->SupportsDataSource(DataSource::kArchiveMembers));
+  EXPECT_FALSE(ar->SupportsDataSource(DataSource::kCompileUnits));
+  EXPECT_FALSE(ar->SupportsDataSource(DataSource::kArchs));
+  EXPECT_NO_THROW(ar->CheckSupported(DataSource::kArchiveMembers));
+  EXPECT_THROW(ar->CheckSupported(DataSource::kArchs), bloaty::Error);
+
+  auto fat_macho = open("\xca\xfe\xba\xbe\0\0\0\0"sv);
+  ASSERT_NE(fat_macho, nullptr);
+  EXPECT_TRUE(fat_macho->SupportsDataSource(DataSource::kArchs));
+  EXPECT_TRUE(fat_macho->SupportsDataSource(DataSource::kCompileUnits));
+  EXPECT_FALSE(fat_macho->SupportsDataSource(DataSource::kArchiveMembers));
+
+  auto wasm = open("\0asm\x01\0\0\0"sv);
+  ASSERT_NE(wasm, nullptr);
+  EXPECT_FALSE(wasm->SupportsDataSource(DataSource::kCompileUnits));
+
+  std::unique_ptr<bloaty::InputFile> sm_in =
+      std::make_unique<MemoryInputFile>("{}");
+  auto sm = bloaty::TryOpenSourceMapFile(sm_in, "");
+  ASSERT_NE(sm, nullptr);
+  EXPECT_FALSE(sm->SupportsDataSource(DataSource::kSegments));
+  wasm->set_debug_file(sm.get());
+  EXPECT_TRUE(wasm->SupportsDataSource(DataSource::kCompileUnits));
+  EXPECT_TRUE(wasm->SupportsDataSource(DataSource::kInlines));
+}

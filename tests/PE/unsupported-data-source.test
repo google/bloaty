@@ -1,0 +1,43 @@
+# Verify unsupported PE data sources are rejected before scanning.
+# PE files only have segments and sections.
+
+# RUN: %yaml2obj %s -o %t.exe
+# RUN: not %bloaty %t.exe -d symbols 2>&1 | %FileCheck -DSRC=shortsymbols %s
+# RUN: not %bloaty %t.exe -d compileunits 2>&1 | %FileCheck -DSRC=compileunits %s
+# RUN: not %bloaty %t.exe -d inlines 2>&1 | %FileCheck -DSRC=inlines %s
+# RUN: not %bloaty %t.exe -d armembers 2>&1 | %FileCheck -DSRC=armembers %s
+# RUN: not %bloaty %t.exe -d archs 2>&1 | %FileCheck -DSRC=archs %s
+# RUN: not %bloaty %t.exe -d sections,symbols 2>&1 | %FileCheck -DSRC=shortsymbols %s
+# RUN: not %bloaty %t.exe -d symbols -vv 2>&1 | %FileCheck -DSRC=shortsymbols --implicit-check-not="[segments," %s
+
+# CHECK: unsupported data source '[[SRC]]'
+
+--- !COFF
+OptionalHeader:
+  AddressOfEntryPoint: 4096
+  ImageBase:       4194304
+  SectionAlignment: 4096
+  FileAlignment:   512
+  MajorOperatingSystemVersion: 4
+  MinorOperatingSystemVersion: 0
+  MajorImageVersion: 0
+  MinorImageVersion: 0
+  MajorSubsystemVersion: 4
+  MinorSubsystemVersion: 0
+  Subsystem:       IMAGE_SUBSYSTEM_WINDOWS_CUI
+  DLLCharacteristics: [  ]
+  SizeOfStackReserve: 1048576
+  SizeOfStackCommit: 4096
+  SizeOfHeapReserve: 1048576
+  SizeOfHeapCommit: 4096
+header:
+  Machine:         IMAGE_FILE_MACHINE_AMD64
+  Characteristics: [ IMAGE_FILE_EXECUTABLE_IMAGE ]
+sections:
+  - Name:            .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    VirtualAddress:  4096
+    VirtualSize:     4
+    SectionData:     C3C3C3C3
+symbols:         []
+...

@@ -1,0 +1,58 @@
+# Verify unsupported Mach-O data sources are rejected before scanning.
+
+# RUN: %yaml2obj --docnum=1 %s -o %t.o
+# RUN: %yaml2obj --docnum=2 %s -o %t.bin
+# RUN: not %bloaty %t.o -d armembers 2>&1 | %FileCheck --check-prefix=REJECT %s
+# RUN: not %bloaty %t.bin -d armembers 2>&1 | %FileCheck --check-prefix=REJECT %s
+# RUN: not %bloaty %t.bin -d sections,armembers 2>&1 | %FileCheck --check-prefix=REJECT %s
+
+# REJECT: unsupported data source 'armembers'
+
+# Object files have no compileunits or inlines.
+# RUN: not %bloaty %t.o -d compileunits 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.o -d inlines 2>&1 | %FileCheck --check-prefix=INLINES %s
+
+# CU: unsupported data source 'compileunits'
+# INLINES: unsupported data source 'inlines'
+
+# An executable gets past that check and fails on its missing debug info.
+# RUN: not %bloaty %t.bin -d compileunits 2>&1 | %FileCheck --check-prefix=NODEBUG %s
+
+# NODEBUG: missing debug info
+
+# With two unsupported sources, the error is the one for the first source.
+# RUN: not %bloaty %t.o -d compileunits,armembers 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.o -d armembers,compileunits 2>&1 | %FileCheck --check-prefix=REJECT %s
+
+# Sources are validated before scanning, so a later unsupported source fails
+# before an earlier supported source runs or the base map is populated.
+# RUN: not %bloaty %t.bin -d compileunits,armembers 2>&1 | %FileCheck --check-prefix=REJECT %s
+# RUN: not %bloaty %t.bin -d armembers -vv 2>&1 | %FileCheck --check-prefix=REJECT --implicit-check-not="[segments," %s
+
+# MH_OBJECT
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic:      0xFEEDFACF
+  cputype:    0x01000007
+  cpusubtype: 0x00000003
+  filetype:   0x00000001
+  ncmds:      0
+  sizeofcmds: 0
+  flags:      0x00000000
+  reserved:   0x00000000
+...
+
+# MH_EXECUTE
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic:      0xFEEDFACF
+  cputype:    0x01000007
+  cpusubtype: 0x00000003
+  filetype:   0x00000002
+  ncmds:      0
+  sizeofcmds: 0
+  flags:      0x00000000
+  reserved:   0x00000000
+...

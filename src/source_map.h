@@ -48,6 +48,10 @@ class SourceMapObjectFile : public ObjectFile {
     return false;
   }
 
+  bool SupportsDataSource(DataSource /*source*/) const override {
+    return false;
+  }
+
   void ProcessFileToSink(RangeSink* sink) const;
 
  private:
