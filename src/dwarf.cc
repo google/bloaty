@@ -24,7 +24,6 @@
 #include <optional>
 #include <stack>
 #include <string_view>
-#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -771,15 +770,14 @@ static void ReadDWARFDebugInfo(dwarf::InfoReader& reader,
         });
 
     std::string dwo_path = ConstructDwoPath(dwo_info);
-    if (!dwo_path.empty() && &cu == &cu.skeleton()) {
-      // Check if DWO file exists before trying to open it
-      std::error_code ec;
-      if (!std::filesystem::exists(dwo_path, ec) || ec) {
+    const InputFileFactory* factory = sink->file_factory();
+    if (factory != nullptr && !dwo_path.empty() && &cu == &cu.skeleton()) {
+      auto file = factory->TryOpenFile(dwo_path);
+      if (!file) {
         fprintf(stderr, "Warning: DWO file not found: %s\n", dwo_path.c_str());
         continue;
       }
 
-      auto file = MmapInputFileFactory().OpenFile(dwo_path);
       dwarf::File dwo_dwarf;
       cu.dwarf().open(*file, &dwo_dwarf);
       ReadDWARFCompileUnits(dwo_dwarf, symbol_map, &cu, sink);

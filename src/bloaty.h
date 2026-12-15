@@ -111,7 +111,8 @@ class MmapInputFileFactory : public InputFileFactory {
 class RangeSink {
  public:
   RangeSink(const InputFile* file, const TraceOptions& options,
-            DataSource data_source, const DualMap* translator);
+            DataSource data_source, const DualMap* translator,
+            const InputFileFactory* file_factory = nullptr);
   RangeSink(const RangeSink&) = delete;
   RangeSink& operator=(const RangeSink&) = delete;
   ~RangeSink();
@@ -123,6 +124,7 @@ class RangeSink {
   DataSource data_source() const { return data_source_; }
   const InputFile& input_file() const { return *file_; }
   bool IsBaseMap() const { return translator_ == nullptr; }
+  const InputFileFactory* file_factory() const { return file_factory_; }
 
   // If vmsize or filesize is zero, this mapping is presumed not to exist in
   // that domain.  For example, .bss mappings don't exist in the file, and
@@ -227,6 +229,7 @@ class RangeSink {
   const TraceOptions options_;
   DataSource data_source_;
   const DualMap* translator_;
+  const InputFileFactory* file_factory_;
   std::vector<std::pair<DualMap*, const NameMunger*>> outputs_;
 };
 
