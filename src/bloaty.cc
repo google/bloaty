@@ -38,6 +38,7 @@ typedef size_t z_size_t;
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1978,38 +1979,78 @@ struct DualMaps {
   std::vector<std::unique_ptr<DualMap>> maps_;
 };
 
-void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
-                               std::vector<std::string>* out_build_ids) const {
-  auto file = GetObjectFile(filename);
+// A data source to scan and the munger for its labels.
+struct ScanSource {
+  DataSource data_source;  // Resolved: never kSymbols.
+  const NameMunger* munger;
+};
 
-  DualMaps maps;
+// Scans |file| for |sources| and adds the result to |rollup|.  |maps| must be
+// newly constructed; it receives the base map and one map per source.
+static void ScanAndRollupObjectFile(const ObjectFile& file,
+                                    std::span<const ScanSource> sources,
+                                    const TraceOptions& options,
+                                    const InputFileFactory* file_factory,
+                                    Rollup* rollup, DualMaps* maps) {
   std::vector<std::unique_ptr<RangeSink>> sinks;
   std::vector<RangeSink*> sink_ptrs;
   std::vector<RangeSink*> filename_sink_ptrs;
 
   // Base map always goes first.
-  sinks.push_back(std::make_unique<RangeSink>(
-      &file->file_data(), options_.trace, DataSource::kSegments, nullptr));
+  sinks.push_back(std::make_unique<RangeSink>(&file.file_data(), options,
+                                              DataSource::kSegments, nullptr));
   NameMunger empty_munger;
-  sinks.back()->AddOutput(maps.base_map(), &empty_munger);
+  sinks.back()->AddOutput(maps->base_map(), &empty_munger);
   sink_ptrs.push_back(sinks.back().get());
 
-  for (auto source : sources_) {
+  for (const ScanSource& source : sources) {
     sinks.push_back(std::make_unique<RangeSink>(
-        &file->file_data(), options_.trace, source->effective_source,
-        maps.base_map(), &file_factory_));
-    sinks.back()->AddOutput(maps.AppendMap(), source->munger.get());
+        &file.file_data(), options, source.data_source, maps->base_map(),
+        file_factory));
+    sinks.back()->AddOutput(maps->AppendMap(), source.munger);
     // We handle the kInputFiles data source internally, without handing it off
     // to the file format implementation.  This seems slightly simpler, since
     // the file format has to deal with armembers too.
-    if (source->effective_source == DataSource::kInputFiles) {
+    if (source.data_source == DataSource::kInputFiles) {
       filename_sink_ptrs.push_back(sinks.back().get());
     } else {
       sink_ptrs.push_back(sinks.back().get());
     }
   }
 
+  int64_t filesize_before =
+      rollup->file_total() + rollup->filtered_file_total();
+  file.ProcessFile(sink_ptrs);
+
+  // kInputFile source: Copy the base map to the filename sink(s).
+  for (auto sink : filename_sink_ptrs) {
+    maps->base_map()->vm_map.ForEachRange(
+        [sink](uint64_t start, uint64_t length) {
+          sink->AddVMRange("inputfile_vmcopier", start, length,
+                           sink->input_file().filename());
+        });
+    maps->base_map()->file_map.ForEachRange(
+        [sink](uint64_t start, uint64_t length) {
+          sink->AddFileRange("inputfile_filecopier",
+                             sink->input_file().filename(), start, length);
+        });
+  }
+
+  maps->ComputeRollup(rollup);
+
+  // The ObjectFile implementation must guarantee this.
+  int64_t filesize =
+      rollup->file_total() + rollup->filtered_file_total() - filesize_before;
+  (void)filesize;
+  assert(filesize == file.file_data().data().size());
+}
+
+void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
+                               std::vector<std::string>* out_build_ids) const {
+  // Declared before |file| so it outlives the pointer set via set_debug_file().
   std::unique_ptr<ObjectFile> debug_file;
+  auto file = GetObjectFile(filename);
+
   std::string build_id = file->GetBuildId();
   if (!build_id.empty()) {
     auto iter = debug_files_.find(build_id);
@@ -2039,31 +2080,15 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
     }
   }
 
-  int64_t filesize_before =
-      rollup->file_total() + rollup->filtered_file_total();
-  file->ProcessFile(sink_ptrs);
-
-  // kInputFile source: Copy the base map to the filename sink(s).
-  for (auto sink : filename_sink_ptrs) {
-    maps.base_map()->vm_map.ForEachRange(
-        [sink](uint64_t start, uint64_t length) {
-          sink->AddVMRange("inputfile_vmcopier", start, length,
-                           sink->input_file().filename());
-        });
-    maps.base_map()->file_map.ForEachRange(
-        [sink](uint64_t start, uint64_t length) {
-          sink->AddFileRange("inputfile_filecopier",
-                             sink->input_file().filename(), start, length);
-        });
+  std::vector<ScanSource> scan_sources;
+  scan_sources.reserve(sources_.size());
+  for (auto source : sources_) {
+    scan_sources.push_back({source->effective_source, source->munger.get()});
   }
 
-  maps.ComputeRollup(rollup);
-
-  // The ObjectFile implementation must guarantee this.
-  int64_t filesize =
-      rollup->file_total() + rollup->filtered_file_total() - filesize_before;
-  (void)filesize;
-  assert(filesize == file->file_data().data().size());
+  DualMaps maps;
+  ScanAndRollupObjectFile(*file, scan_sources, options_.trace, &file_factory_,
+                          rollup, &maps);
 
   if (verbose_level > 0 || options_.dump_raw_map) {
     printf("Maps for %s:\n\n", filename.c_str());
@@ -2286,6 +2311,24 @@ bool BloatyMain(const AnalysisOptions& options,
     error->assign(e.what());
     return false;
   }
+}
+
+void ScanObjectFile(const ObjectFile& file, std::span<const DataSource> sources,
+                    RollupOutput* output) {
+  assert(output->toplevel_row().sorted_children.empty());
+  NameMunger empty_munger;
+  std::vector<ScanSource> scan_sources;
+  scan_sources.reserve(sources.size());
+  for (DataSource source : sources) {
+    assert(source != DataSource::kSymbols);
+    scan_sources.push_back({source, &empty_munger});
+  }
+
+  Rollup rollup;
+  DualMaps maps;
+  ScanAndRollupObjectFile(file, scan_sources, TraceOptions{}, nullptr, &rollup,
+                          &maps);
+  rollup.CreateRollupOutput(RollupOptions{}, output);
 }
 
 }  // namespace bloaty

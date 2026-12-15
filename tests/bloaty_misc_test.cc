@@ -18,6 +18,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1002,4 +1004,43 @@ TEST(TryOpenTest, TruncatedMagicReturnsNull) {
     EXPECT_EQ(obj, nullptr);
     EXPECT_NE(file, nullptr);
   }
+}
+
+TEST(ScanObjectFileTest, MatchesBloatyMain) {
+  using bloaty::DataSource;
+  // Valid Wasm header (8B) + custom section "abc" (6B).
+  const std::string wasm(
+      "\0asm\x01\0\0\0\x00\x04\x03"
+      "abc",
+      14);
+  std::unique_ptr<bloaty::InputFile> in =
+      std::make_unique<MemoryInputFile>(wasm, "mem");
+  auto file = bloaty::TryOpenObjectFile(in);
+  ASSERT_NE(file, nullptr);
+
+  bloaty::RollupOutput scan_out, main_out;
+  const DataSource sections[] = {DataSource::kSections};
+  bloaty::ScanObjectFile(*file, sections, &scan_out);
+  scan_out.AddDataSourceName("sections");
+
+  MapFileFactory factory({{"mem", wasm}});
+  bloaty::AnalysisOptions opts;
+  opts.filenames = {"mem"};
+  opts.data_sources = {"sections"};
+  std::string err;
+  ASSERT_TRUE(bloaty::BloatyMain(opts, factory, bloaty::OutputOptions(),
+                                 &main_out, &err))
+      << err;
+
+  auto format = [](bloaty::RollupOutput& out) {
+    std::ostringstream ss;
+    out.Print(bloaty::OutputOptions(), &ss);
+    return ss.str();
+  };
+  EXPECT_EQ(format(scan_out), format(main_out));
+
+  const DataSource unsupported[] = {DataSource::kArchs};
+  bloaty::RollupOutput err_out;
+  EXPECT_THROW(bloaty::ScanObjectFile(*file, unsupported, &err_out),
+               bloaty::Error);
 }

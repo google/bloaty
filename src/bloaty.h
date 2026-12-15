@@ -30,6 +30,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -407,7 +408,7 @@ void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink);
 
 // Top-level API ///////////////////////////////////////////////////////////////
 
-// This should only be used by main.cc and unit tests.
+// This should only be used by main.cc, unit tests, and the fuzz target.
 
 class Rollup;
 
@@ -494,6 +495,11 @@ bool BloatyMain(const AnalysisOptions& options,
                 const InputFileFactory& file_factory,
                 const OutputOptions& output_options, RollupOutput* output,
                 std::string* error);
+
+// Scans |file| for resolved |sources| (not kSymbols) with default options and
+// no auxiliary disk I/O, populating an empty |output|.
+void ScanObjectFile(const ObjectFile& file, std::span<const DataSource> sources,
+                    RollupOutput* output);
 
 }  // namespace bloaty
 
