@@ -16,6 +16,7 @@
 #include <iostream>
 
 #include "bloaty.h"
+#include "cli.h"
 
 int main(int argc, char* argv[]) {
   bloaty::AnalysisOptions options;

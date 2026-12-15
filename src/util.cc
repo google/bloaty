@@ -63,4 +63,16 @@ void SkipWhitespace(std::string_view* data) {
   data->remove_prefix(c - data->data());
 }
 
+std::string FixedWidthString(const std::string& input, size_t size) {
+  if (input.size() < size) {
+    std::string ret = input;
+    while (ret.size() < size) {
+      ret += " ";
+    }
+    return ret;
+  } else {
+    return input.substr(0, size);
+  }
+}
+
 }  // namespace bloaty

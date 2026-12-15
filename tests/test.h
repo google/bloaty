@@ -27,6 +27,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bloaty.h"
+#include "cli.h"
 #include "gtest/gtest.h"
 #include "strarr.h"
 

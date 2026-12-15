@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "cli.h"
 #include "config_proto.h"
 #include "dwarf/debug_info.h"
 #include "dwarf/line_info.h"

@@ -471,9 +471,6 @@ struct RollupOutput {
                       bool tabs, bool csvDiff) const;
 };
 
-bool ParseOptions(bool skip_unknown, int* argc, char** argv[],
-                  AnalysisOptions* options, OutputOptions* output_options,
-                  std::string* error);
 bool BloatyMain(const AnalysisOptions& options,
                 const InputFileFactory& file_factory,
                 const OutputOptions& output_options, RollupOutput* output,
