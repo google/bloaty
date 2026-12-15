@@ -317,6 +317,8 @@ class SymbolTable {
   std::list<std::string> owned_strings;
 };
 
+enum class FileFormat { kElf, kMachO, kWebAssembly, kPE, kSourceMap };
+
 // Represents an object/executable file in a format like ELF, Mach-O, PE, etc.
 // To support a new file type, implement this interface.
 class ObjectFile {
@@ -324,6 +326,8 @@ class ObjectFile {
   ObjectFile(std::unique_ptr<InputFile> file_data)
       : file_data_(std::move(file_data)), debug_file_(this) {}
   virtual ~ObjectFile() {}
+
+  virtual FileFormat format() const = 0;
 
   virtual std::string GetBuildId() const = 0;
 
@@ -352,6 +356,7 @@ class ObjectFile {
   const ObjectFile* debug_file_;
 };
 
+std::unique_ptr<ObjectFile> TryOpenObjectFile(std::unique_ptr<InputFile>& file);
 std::unique_ptr<ObjectFile> TryOpenELFFile(std::unique_ptr<InputFile>& file);
 std::unique_ptr<ObjectFile> TryOpenMachOFile(std::unique_ptr<InputFile>& file);
 std::unique_ptr<ObjectFile> TryOpenWebAssemblyFile(

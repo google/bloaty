@@ -1400,6 +1400,8 @@ class ElfObjectFile : public ObjectFile {
   ElfObjectFile(std::unique_ptr<InputFile> file)
       : ObjectFile(std::move(file)) {}
 
+  FileFormat format() const override { return FileFormat::kElf; }
+
   std::string GetBuildId() const override {
     if (IsObjectFile(file_data().data())) {
       // Object files don't have a build ID.

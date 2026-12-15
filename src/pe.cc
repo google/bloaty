@@ -221,6 +221,8 @@ class PEObjectFile : public ObjectFile {
                std::unique_ptr<pe::PeFile> pe)
       : ObjectFile(std::move(file_data)), pe_file(std::move(pe)) {}
 
+  FileFormat format() const override { return FileFormat::kPE; }
+
   std::string GetBuildId() const override {
     // TODO(mj): Read from pe_pdb_??
     return std::string();

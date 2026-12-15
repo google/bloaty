@@ -754,6 +754,8 @@ class MachOObjectFile : public ObjectFile {
   MachOObjectFile(std::unique_ptr<InputFile> file_data)
       : ObjectFile(std::move(file_data)) {}
 
+  FileFormat format() const override { return FileFormat::kMachO; }
+
   std::string GetBuildId() const override {
     std::string id;
 

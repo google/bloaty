@@ -1645,9 +1645,8 @@ Bloaty::Bloaty(const InputFileFactory& factory, const AnalysisOptions& options,
   AddBuiltInSources(data_sources, options);
 }
 
-std::unique_ptr<ObjectFile> Bloaty::GetObjectFile(
-    const std::string& filename) const {
-  std::unique_ptr<InputFile> file(file_factory_.OpenFile(filename));
+std::unique_ptr<ObjectFile> TryOpenObjectFile(
+    std::unique_ptr<InputFile>& file) {
   auto object_file = TryOpenELFFile(file);
 
   if (!object_file.get()) {
@@ -1661,6 +1660,14 @@ std::unique_ptr<ObjectFile> Bloaty::GetObjectFile(
   if (!object_file.get()) {
     object_file = TryOpenPEFile(file);
   }
+
+  return object_file;
+}
+
+std::unique_ptr<ObjectFile> Bloaty::GetObjectFile(
+    const std::string& filename) const {
+  std::unique_ptr<InputFile> file(file_factory_.OpenFile(filename));
+  auto object_file = TryOpenObjectFile(file);
 
   if (!object_file.get()) {
     THROWF("unknown file type for file '$0'", filename.c_str());
