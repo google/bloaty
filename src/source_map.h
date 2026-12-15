@@ -33,6 +33,8 @@ class SourceMapObjectFile : public ObjectFile {
                       std::string build_id)
       : ObjectFile(std::move(file_data)), build_id_(build_id) {}
 
+  FileFormat format() const override { return FileFormat::kSourceMap; }
+
   std::string GetBuildId() const override { return build_id_; }
 
   void ProcessFile(const std::vector<RangeSink*>& /*sinks*/) const override {

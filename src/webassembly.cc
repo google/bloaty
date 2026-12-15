@@ -432,6 +432,8 @@ class WebAssemblyObjectFile : public ObjectFile {
   WebAssemblyObjectFile(std::unique_ptr<InputFile> file_data)
       : ObjectFile(std::move(file_data)) {}
 
+  FileFormat format() const override { return FileFormat::kWebAssembly; }
+
   std::string GetBuildId() const override {
     // Use the sourceMappingURL as the build ID to be able to match to the
     // source map.
@@ -463,8 +465,10 @@ class WebAssemblyObjectFile : public ObjectFile {
         case DataSource::kCompileUnits:
         case DataSource::kInlines:
           if (const sourcemap::SourceMapObjectFile* source_map =
-                  dynamic_cast<const sourcemap::SourceMapObjectFile*>(
-                      &debug_file())) {
+                  debug_file().format() == FileFormat::kSourceMap
+                      ? static_cast<const sourcemap::SourceMapObjectFile*>(
+                            &debug_file())
+                      : nullptr) {
             source_map->ProcessFileToSink(sink);
           } else {
             THROW("Data source requires a source map");
