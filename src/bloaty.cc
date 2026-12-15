@@ -1557,8 +1557,9 @@ class Bloaty {
   void AddSourceMapFilename(const std::string& filename);
   void AddDsymFilename(const AnalysisOptions& options,
                        const std::string& filename);
-  void TryAutoLoadDsym(const std::string& binary_path,
-                       const std::string& build_id);
+  std::unique_ptr<ObjectFile> TryAutoLoadDsym(
+      const ObjectFile& file, const std::string& binary_path,
+      const std::string& build_id) const;
 
   size_t GetSourceCount() const { return sources_.size(); }
 
@@ -1607,12 +1608,11 @@ class Bloaty {
   std::unique_ptr<ObjectFile> GetObjectFile(const std::string& filename) const;
 
   bool TryGetBuildId(const std::string& filename, std::string* build_id);
-  bool TryValidateAndAddDsym(const std::string& dsym_path,
-                             const std::string& main_binary_path,
-                             bool strict_validation);
+  void TryValidateAndAddDsym(const std::string& dsym_path,
+                             const std::string& main_binary_path);
 
   std::filesystem::path ConstructDsymPath(
-      const std::filesystem::path& binary_path);
+      const std::filesystem::path& binary_path) const;
   std::filesystem::path GetDsymInternalPath(
       const std::filesystem::path& dsym_bundle, const std::string& binary_name);
 
@@ -1630,12 +1630,8 @@ class Bloaty {
   std::vector<ConfiguredDataSource*> sources_;
   std::vector<std::string> source_names_;
 
-  struct InputFileInfo {
-    std::string filename_;
-    std::string build_id_;
-  };
-  std::vector<InputFileInfo> input_files_;
-  std::vector<InputFileInfo> base_files_;
+  std::vector<std::string> input_files_;
+  std::vector<std::string> base_files_;
   std::map<std::string, std::string> debug_files_;
   std::map<std::string, std::string> sourcemap_files_;
 };
@@ -1726,16 +1722,10 @@ std::unique_ptr<ObjectFile> Bloaty::GetObjectFile(
 }
 
 void Bloaty::AddFilename(const std::string& filename, bool is_base) {
-  auto object_file = GetObjectFile(filename);
-  std::string build_id = object_file->GetBuildId();
-
-  // Automatically try to load dSYM file for Mach-O binaries
-  TryAutoLoadDsym(filename, build_id);
-
   if (is_base) {
-    base_files_.push_back({filename, build_id});
+    base_files_.push_back(filename);
   } else {
-    input_files_.push_back({filename, build_id});
+    input_files_.push_back(filename);
   }
 }
 
@@ -1772,41 +1762,27 @@ bool Bloaty::TryGetBuildId(const std::string& filename, std::string* build_id) {
   }
 }
 
-bool Bloaty::TryValidateAndAddDsym(const std::string& dsym_path,
-                                   const std::string& main_binary_path,
-                                   bool strict_validation) {
+void Bloaty::TryValidateAndAddDsym(const std::string& dsym_path,
+                                   const std::string& main_binary_path) {
   std::string main_build_id, dsym_build_id;
 
   if (!TryGetBuildId(main_binary_path, &main_build_id) ||
       !TryGetBuildId(dsym_path, &dsym_build_id)) {
-    if (strict_validation) {
-      THROWF("Cannot read build ID from files: main=$0, dsym=$1",
-             main_binary_path, dsym_path);
-    }
-    return false;
+    THROWF("Cannot read build ID from files: main=$0, dsym=$1",
+           main_binary_path, dsym_path);
   }
 
   if (main_build_id != dsym_build_id) {
-    if (strict_validation) {
-      THROWF("dSYM file $0 has mismatched build ID (expected $1, got $2)",
-             dsym_path, absl::BytesToHexString(main_build_id),
-             absl::BytesToHexString(dsym_build_id));
-    } else {
-      WARN(
-          "dSYM file $0 has mismatched build ID (expected $1, got $2) - "
-          "skipping",
-          dsym_path, absl::BytesToHexString(main_build_id),
-          absl::BytesToHexString(dsym_build_id));
-    }
-    return false;
+    THROWF("dSYM file $0 has mismatched build ID (expected $1, got $2)",
+           dsym_path, absl::BytesToHexString(main_build_id),
+           absl::BytesToHexString(dsym_build_id));
   }
 
   AddDebugFilename(dsym_path);
-  return true;
 }
 
 std::filesystem::path Bloaty::ConstructDsymPath(
-    const std::filesystem::path& binary_path) {
+    const std::filesystem::path& binary_path) const {
   std::filesystem::path binary_file(binary_path);
   std::string binary_name = binary_file.filename().string();
   std::filesystem::path binary_dir = binary_file.parent_path();
@@ -1848,10 +1824,8 @@ void Bloaty::AddDsymFilename(const AnalysisOptions& options,
           GetDsymInternalPath(dsym_bundle, binary_name.string());
 
       if (std::filesystem::exists(dsym_file, ec) && !ec) {
-        if (TryValidateAndAddDsym(dsym_file.string(), binary_filename,
-                                  /*strict_validation=*/true)) {
-          found_any = true;
-        }
+        TryValidateAndAddDsym(dsym_file.string(), binary_filename);
+        found_any = true;
       }
     }
     if (!found_any) {
@@ -1876,25 +1850,43 @@ void Bloaty::AddDsymFilename(const AnalysisOptions& options,
 // The permissive behaviour is intentional because auto-loading is speculative
 // and shouldn't break analysis of the main binary. Users didn't explicitly
 // request the dSYM so failures should be silent.
-void Bloaty::TryAutoLoadDsym(const std::string& binary_path,
-                             const std::string& build_id) {
-  if (build_id.empty()) {
-    return;
+std::unique_ptr<ObjectFile> Bloaty::TryAutoLoadDsym(
+    const ObjectFile& file, const std::string& binary_path,
+    const std::string& build_id) const {
+  if (file.format() != FileFormat::kMachO) {
+    return nullptr;
   }
 
-  std::filesystem::path dsym_file = ConstructDsymPath(binary_path);
+  std::string dsym_path = ConstructDsymPath(binary_path).string();
+  auto dsym_input = file_factory_.TryOpenFile(dsym_path);
+  if (!dsym_input) {
+    return nullptr;
+  }
 
-  std::error_code ec;
-  if (std::filesystem::exists(dsym_file, ec) && !ec) {
-    // Use non-strict validation because auto-loading is speculative
-    // GetObjectFile() will throw if the file isn't a valid Mach-O and
-    // we want auto-loading to silently fail rather than break analysis.
-    if (TryValidateAndAddDsym(dsym_file.string(), binary_path,
-                              /*strict_validation=*/false)) {
-      if (verbose_level > 1) {
-        printf("Found matching dSYM file: %s\n", dsym_file.string().c_str());
-      }
+  try {
+    std::string main_id = build_id.empty() ? file.GetBuildId() : build_id;
+    if (main_id.empty()) {
+      return nullptr;
     }
+    auto dsym = TryOpenObjectFile(dsym_input);
+    if (!dsym) {
+      return nullptr;
+    }
+    std::string dsym_id = dsym->GetBuildId();
+    if (main_id != dsym_id) {
+      WARN(
+          "dSYM file $0 has mismatched build ID (expected $1, got $2) - "
+          "skipping",
+          dsym_path, absl::BytesToHexString(main_id),
+          absl::BytesToHexString(dsym_id));
+      return nullptr;
+    }
+    if (verbose_level > 1) {
+      printf("Found matching dSYM file: %s\n", dsym_path.c_str());
+    }
+    return dsym;
+  } catch (const bloaty::Error&) {
+    return nullptr;
   }
 }
 
@@ -2105,7 +2097,10 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
   std::unique_ptr<ObjectFile> debug_file;
   auto file = GetObjectFile(filename);
 
-  std::string build_id = file->GetBuildId();
+  std::string build_id;
+  if (!debug_files_.empty() || !sourcemap_files_.empty()) {
+    build_id = file->GetBuildId();
+  }
   if (!build_id.empty()) {
     auto iter = debug_files_.find(build_id);
     if (iter != debug_files_.end()) {
@@ -2131,6 +2126,12 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
       }
       file->set_debug_file(debug_file.get());
       out_build_ids->push_back(build_id);
+    }
+  }
+  if (!debug_file) {
+    debug_file = TryAutoLoadDsym(*file, filename, build_id);
+    if (debug_file) {
+      file->set_debug_file(debug_file.get());
     }
   }
 
@@ -2231,19 +2232,11 @@ void Bloaty::ScanAndRollup(const AnalysisOptions& options,
 
   Rollup rollup;
   std::vector<std::string> build_ids;
-  std::vector<std::string> input_filenames;
-  for (const auto& file_info : input_files_) {
-    input_filenames.push_back(file_info.filename_);
-  }
-  ScanAndRollupFiles(input_filenames, &build_ids, &rollup);
+  ScanAndRollupFiles(input_files_, &build_ids, &rollup);
 
   if (!base_files_.empty()) {
     Rollup base;
-    std::vector<std::string> base_filenames;
-    for (const auto& file_info : base_files_) {
-      base_filenames.push_back(file_info.filename_);
-    }
-    ScanAndRollupFiles(base_filenames, &build_ids, &base);
+    ScanAndRollupFiles(base_files_, &build_ids, &base);
     rollup.AddEntriesFrom(base);
     rollup.CreateDiffModeRollupOutput(&base, options.rollup, output);
   } else {
@@ -2264,15 +2257,17 @@ void Bloaty::ScanAndRollup(const AnalysisOptions& options,
           pair.second.c_str());
     }
 
-    for (const auto& file_info : input_files_) {
+    for (const auto& filename : input_files_) {
+      std::string id;
+      TryGetBuildId(filename, &id);
       input_files += absl::Substitute(
-          "$0   $1\n", absl::BytesToHexString(file_info.build_id_).c_str(),
-          file_info.filename_.c_str());
+          "$0   $1\n", absl::BytesToHexString(id).c_str(), filename.c_str());
     }
-    for (const auto& file_info : base_files_) {
+    for (const auto& filename : base_files_) {
+      std::string id;
+      TryGetBuildId(filename, &id);
       input_files += absl::Substitute(
-          "$0   $1\n", absl::BytesToHexString(file_info.build_id_).c_str(),
-          file_info.filename_.c_str());
+          "$0   $1\n", absl::BytesToHexString(id).c_str(), filename.c_str());
     }
     THROWF(
         "Debug file(s) build ID did not match any input file build "
@@ -2285,8 +2280,8 @@ void Bloaty::DisassembleFunction(string_view function,
                                  const AnalysisOptions& options,
                                  RollupOutput* output) {
   DisassemblyInfo info;
-  for (const auto& file_info : input_files_) {
-    auto file = GetObjectFile(file_info.filename_);
+  for (const auto& filename : input_files_) {
+    auto file = GetObjectFile(filename);
     if (file->GetDisassemblyInfo(function, EffectiveSymbolSource(options),
                                  &info)) {
       output->SetDisassembly(::bloaty::DisassembleFunction(info));

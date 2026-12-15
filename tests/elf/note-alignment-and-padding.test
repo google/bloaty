@@ -5,8 +5,10 @@
 # Doc 1: sh_addralign=8 single note with 4B trailing padding (Qt 6 layout).
 # RUN: %yaml2obj %s --docnum=1 -o %t.qt.so
 # RUN: %bloaty %t.qt.so -d sections | %FileCheck --check-prefix=QT %s
+# RUN: not %bloaty %t.qt.so --debug-file=%t.qt.so -d sections 2>&1 | %FileCheck --check-prefix=NOID %s
 # QT: .note.qt.metadata
 # QT: TOTAL
+# NOID: has no build ID
 
 # Doc 2 + Doc 3: sh_addralign=8 multi-note section (4B pad after Note 1 desc
 # before GNU build-id) matched against a debug file.
@@ -28,17 +30,20 @@
 
 # DEBUG: debug_sym
 
-# Doc 7: genuinely truncated descriptor must still fail.
+# Doc 7: genuinely truncated descriptor is skipped on plain scans and fails when
+# build-ID lookup is active.
 # RUN: %yaml2obj %s --docnum=7 -o %t.truncated.so
-# RUN: not %bloaty %t.truncated.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+# RUN: %bloaty %t.truncated.so -d sections | %FileCheck --check-prefix=TOTAL %s
+# RUN: not %bloaty %t.truncated.so --debug-file=%t.debug -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+# TOTAL: TOTAL
 
 # Doc 8: n_namesz == UINT32_MAX must still fail without integer overflow.
 # RUN: %yaml2obj %s --docnum=8 -o %t.overflow.so
-# RUN: not %bloaty %t.overflow.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+# RUN: not %bloaty %t.overflow.so --debug-file=%t.debug -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
 
 # Doc 9: note truncated inside name padding when n_descsz > 0 must still fail.
 # RUN: %yaml2obj %s --docnum=9 -o %t.trunc-namepad.so
-# RUN: not %bloaty %t.trunc-namepad.so -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
+# RUN: not %bloaty %t.trunc-namepad.so --debug-file=%t.debug -d sections 2>&1 | %FileCheck --check-prefix=OOB %s
 
 # OOB: bloaty: region out-of-bounds
 

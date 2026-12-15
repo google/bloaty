@@ -4,8 +4,10 @@
 
 # RUN: %yaml2obj %s -o %t.so
 # RUN: %bloaty %t.so -d sections | %FileCheck %s
+# RUN: not %bloaty %t.so --debug-file=%t.so -d sections 2>&1 | %FileCheck --check-prefix=NOID %s
 
 # CHECK: TOTAL
+# NOID: has no build ID
 
 --- !ELF
 FileHeader:
