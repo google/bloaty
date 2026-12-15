@@ -38,6 +38,7 @@
 #include "absl/strings/strip.h"
 #include "bloaty.pb.h"
 #include "capstone/capstone.h"
+#include "options.h"
 #include "range_map.h"
 #include "re.h"
 #include "util.h"
@@ -119,13 +120,13 @@ class MmapInputFileFactory : public InputFileFactory {
 // space and/or file offsets.
 class RangeSink {
  public:
-  RangeSink(const InputFile* file, const Options& options,
+  RangeSink(const InputFile* file, const TraceOptions& options,
             DataSource data_source, const DualMap* translator);
   RangeSink(const RangeSink&) = delete;
   RangeSink& operator=(const RangeSink&) = delete;
   ~RangeSink();
 
-  const Options& options() const { return options_; }
+  const TraceOptions& options() const { return options_; }
 
   void AddOutput(DualMap* map, const NameMunger* munger);
 
@@ -233,7 +234,7 @@ class RangeSink {
   bool IsVerboseForFileRange(uint64_t fileoff, uint64_t filesize);
 
   const InputFile* file_;
-  const Options options_;
+  const TraceOptions options_;
   DataSource data_source_;
   const DualMap* translator_;
   std::vector<std::pair<DualMap*, const NameMunger*>> outputs_;

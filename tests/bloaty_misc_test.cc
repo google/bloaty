@@ -399,7 +399,7 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
   translator.file_map.AddDualRange(0, 4, 0x1000, "head");
   translator.file_map.AddDualRange(7, 1, 0x1007, "tail");
 
-  bloaty::Options options;
+  bloaty::TraceOptions options;
   MemoryInputFile file(file_data);
   bloaty::RangeSink sink(&file, options, bloaty::DataSource::kSections,
                          &translator);
