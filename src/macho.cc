@@ -390,15 +390,6 @@ static bool IsObjectFile(string_view data) {
   return header.filetype == MH_OBJECT;
 }
 
-static void CheckNotObject(const char* source, RangeSink* sink) {
-  if (IsObjectFile(sink->input_file().data())) {
-    THROWF(
-        "can't use data source '$0' on object files (only binaries and shared "
-        "libraries)",
-        source);
-  }
-}
-
 static void ParseDyldInfo(const LoadCommand& cmd, RangeSink* sink) {
   auto info = ReadStruct<dyld_info_command>(cmd.command_data);
 
@@ -779,6 +770,7 @@ class MachOObjectFile : public ObjectFile {
 
   void ProcessFile(const std::vector<RangeSink*>& sinks) const override {
     for (auto sink : sinks) {
+      CheckSupported(sink->data_source());
       switch (sink->data_source()) {
         case DataSource::kSegments:
         case DataSource::kSections:
@@ -791,7 +783,6 @@ class MachOObjectFile : public ObjectFile {
           ParseSymbols(debug_file().file_data().data(), sink);
           break;
         case DataSource::kCompileUnits: {
-          CheckNotObject("compileunits", sink);
           DualMap symbol_map;
           NameMunger empty_munger;
           RangeSink symbol_sink(&sink->input_file(), sink->options(),
@@ -807,7 +798,6 @@ class MachOObjectFile : public ObjectFile {
           break;
         }
         case DataSource::kInlines: {
-          CheckNotObject("inlines", sink);
           dwarf::File dwarf;
           ReadDebugSectionsFromMachO(debug_file().file_data(), &dwarf);
           ReadDWARFInlines(dwarf, sink, true);
@@ -859,6 +849,24 @@ class MachOObjectFile : public ObjectFile {
                           DisassemblyInfo* /*info*/) const override {
     WARN("Mach-O files do not support disassembly yet");
     return false;
+  }
+
+  bool SupportsDataSource(DataSource source) const override {
+    switch (source) {
+      case DataSource::kSegments:
+      case DataSource::kSections:
+      case DataSource::kSymbols:
+      case DataSource::kRawSymbols:
+      case DataSource::kShortSymbols:
+      case DataSource::kFullSymbols:
+      case DataSource::kArchs:
+        return true;
+      case DataSource::kCompileUnits:
+      case DataSource::kInlines:
+        return !IsObjectFile(file_data().data());
+      default:
+        return false;
+    }
   }
 };
 

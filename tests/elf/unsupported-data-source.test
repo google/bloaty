@@ -1,0 +1,63 @@
+# Verify unsupported ELF data sources are rejected before scanning.
+
+# Object files and archives have no compileunits or inlines.
+# RUN: %yaml2obj --docnum=1 %s -o %t.o
+# RUN: not %bloaty %t.o -d compileunits 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.o -d inlines 2>&1 | %FileCheck --check-prefix=INLINES %s
+# RUN: %yaml2obj --docnum=2 %s -o %t.a
+# RUN: not %bloaty %t.a -d compileunits 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.a -d inlines 2>&1 | %FileCheck --check-prefix=INLINES %s
+
+# CU: unsupported data source 'compileunits'
+# INLINES: unsupported data source 'inlines'
+
+# An executable gets past that check and fails on its missing debug info.
+# RUN: %yaml2obj --docnum=3 %s -o %t.bin
+# RUN: not %bloaty %t.bin -d compileunits 2>&1 | %FileCheck --check-prefix=NODEBUG %s
+
+# NODEBUG: missing debug info
+
+# No ELF file has archs, alone or after a supported source.
+# RUN: not %bloaty %t.o -d archs 2>&1 | %FileCheck --check-prefix=ARCHS %s
+# RUN: not %bloaty %t.a -d archs 2>&1 | %FileCheck --check-prefix=ARCHS %s
+# RUN: not %bloaty %t.bin -d archs 2>&1 | %FileCheck --check-prefix=ARCHS %s
+# RUN: not %bloaty %t.bin -d sections,archs 2>&1 | %FileCheck --check-prefix=ARCHS %s
+
+# ARCHS: unsupported data source 'archs'
+
+# With two unsupported sources, the error is the one for the first source.
+# RUN: not %bloaty %t.o -d compileunits,archs 2>&1 | %FileCheck --check-prefix=CU %s
+# RUN: not %bloaty %t.o -d archs,compileunits 2>&1 | %FileCheck --check-prefix=ARCHS %s
+
+# Sources are validated before scanning, so a later unsupported source fails
+# before an earlier supported source runs or the base map is populated.
+# RUN: not %bloaty %t.bin -d compileunits,archs 2>&1 | %FileCheck --check-prefix=ARCHS %s
+# RUN: not %bloaty %t.bin -d archs -vv 2>&1 | %FileCheck --check-prefix=ARCHS --implicit-check-not="Scanning source" --implicit-check-not="[segments," %s
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_X86_64
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Size: 4
+...
+
+--- !Arch
+Members: []
+...
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS64
+  Data:    ELFDATA2LSB
+  Type:    ET_EXEC
+  Machine: EM_X86_64
+Sections:
+  - Name: .text
+    Type: SHT_PROGBITS
+    Size: 4
+...

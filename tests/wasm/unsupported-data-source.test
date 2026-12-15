@@ -1,0 +1,29 @@
+# Verify unsupported WebAssembly data sources are rejected before scanning.
+
+# RUN: %yaml2obj %s -o %t.wasm
+# RUN: not %bloaty %t.wasm -d armembers 2>&1 | %FileCheck -DSRC=armembers %s
+# RUN: not %bloaty %t.wasm -d archs 2>&1 | %FileCheck -DSRC=archs %s
+# RUN: not %bloaty %t.wasm -d sections,armembers 2>&1 | %FileCheck -DSRC=armembers %s
+# RUN: not %bloaty %t.wasm -d archs -vv 2>&1 | %FileCheck -DSRC=archs --implicit-check-not="[segments," %s
+
+# compileunits and inlines require a source map, and none is given here.
+# RUN: not %bloaty %t.wasm -d compileunits 2>&1 | %FileCheck -DSRC=compileunits %s
+# RUN: not %bloaty %t.wasm -d inlines 2>&1 | %FileCheck -DSRC=inlines %s
+# RUN: not %bloaty %t.wasm -d compileunits -vv 2>&1 | %FileCheck -DSRC=compileunits --implicit-check-not="[segments," %s
+
+# With two unsupported sources, the error is the one for the first source.
+# RUN: not %bloaty %t.wasm -d armembers,compileunits 2>&1 | %FileCheck -DSRC=armembers %s
+# RUN: not %bloaty %t.wasm -d compileunits,armembers 2>&1 | %FileCheck -DSRC=compileunits %s
+
+# CHECK: unsupported data source '[[SRC]]'
+
+--- !WASM
+FileHeader:
+  Version: 0x1
+Sections:
+  - Type: CUSTOM
+    Name: producers
+    Tools:
+      - Name:    clang
+        Version: '1'
+...

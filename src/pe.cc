@@ -230,6 +230,7 @@ class PEObjectFile : public ObjectFile {
 
   void ProcessFile(const std::vector<RangeSink*>& sinks) const override {
     for (auto sink : sinks) {
+      CheckSupported(sink->data_source());
       switch (sink->data_source()) {
         case DataSource::kSegments:
           // TODO(mj): sections: list out imports and other stuff!
@@ -256,6 +257,10 @@ class PEObjectFile : public ObjectFile {
                           DisassemblyInfo* /*info*/) const override {
     WARN("PE files do not support disassembly yet");
     return false;
+  }
+
+  bool SupportsDataSource(DataSource source) const override {
+    return source == DataSource::kSegments || source == DataSource::kSections;
   }
 
  protected:

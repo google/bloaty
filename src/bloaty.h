@@ -332,6 +332,13 @@ class ObjectFile {
 
   virtual std::string GetBuildId() const = 0;
 
+  // Returns true if ProcessFile() supports |source| for this file's format and
+  // kind (including any attached debug file or source map).
+  virtual bool SupportsDataSource(DataSource source) const = 0;
+
+  // Throws bloaty::Error if SupportsDataSource(source) is false.
+  void CheckSupported(DataSource source) const;
+
   // Process this file, pushing data to |sinks| as appropriate for each data
   // source.  If any debug files match the build id for this file, it will be
   // given here, otherwise it is |this|.

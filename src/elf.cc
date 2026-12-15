@@ -813,15 +813,6 @@ static bool IsObjectFile(string_view data) {
   return IsArchiveFile(data) || (elf.IsOpen() && elf.header().e_type == ET_REL);
 }
 
-static void CheckNotObject(const char* source, RangeSink* sink) {
-  if (IsObjectFile(sink->input_file().data())) {
-    THROWF(
-        "can't use data source '$0' on object files (only binaries and shared "
-        "libraries)",
-        source);
-  }
-}
-
 static bool ElfMachineToCapstone(const ElfFile& elf, cs_arch* arch,
                                  cs_mode* mode) {
   switch (elf.header().e_machine) {
@@ -1433,6 +1424,7 @@ class ElfObjectFile : public ObjectFile {
       if (verbose_level > 1) {
         printf("Scanning source %d\n", (int)sink->data_source());
       }
+      CheckSupported(sink->data_source());
       switch (sink->data_source()) {
         case DataSource::kSegments:
           ReadELFSegments(sink);
@@ -1449,7 +1441,6 @@ class ElfObjectFile : public ObjectFile {
           DoReadELFSections(sink, kReportByArchiveMember);
           break;
         case DataSource::kCompileUnits: {
-          CheckNotObject("compileunits", sink);
           DualMap symbol_map;
           NameMunger empty_munger;
           RangeSink symbol_sink(&debug_file().file_data(), sink->options(),
@@ -1464,7 +1455,6 @@ class ElfObjectFile : public ObjectFile {
           break;
         }
         case DataSource::kInlines: {
-          CheckNotObject("inlines", sink);
           dwarf::File dwarf;
           ReadDWARFSections(debug_file().file_data(), &dwarf);
           ReadDWARFInlines(dwarf, sink, true);
@@ -1543,6 +1533,23 @@ class ElfObjectFile : public ObjectFile {
     }
 
     return ReadElfArchMode(file_data(), &info->arch, &info->mode);
+  }
+
+  bool SupportsDataSource(DataSource source) const override {
+    switch (source) {
+      case DataSource::kSegments:
+      case DataSource::kSections:
+      case DataSource::kRawSymbols:
+      case DataSource::kShortSymbols:
+      case DataSource::kFullSymbols:
+      case DataSource::kArchiveMembers:
+        return true;
+      case DataSource::kCompileUnits:
+      case DataSource::kInlines:
+        return !IsObjectFile(file_data().data());
+      default:
+        return false;
+    }
   }
 };
 

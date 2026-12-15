@@ -456,6 +456,7 @@ class WebAssemblyObjectFile : public ObjectFile {
 
   void ProcessFile(const std::vector<RangeSink*>& sinks) const override {
     for (auto sink : sinks) {
+      CheckSupported(sink->data_source());
       switch (sink->data_source()) {
         case DataSource::kSegments:
         case DataSource::kSections:
@@ -492,6 +493,23 @@ class WebAssemblyObjectFile : public ObjectFile {
                           DisassemblyInfo* /*info*/) const override {
     WARN("WebAssembly files do not support disassembly yet");
     return false;
+  }
+
+  bool SupportsDataSource(DataSource source) const override {
+    switch (source) {
+      case DataSource::kSegments:
+      case DataSource::kSections:
+      case DataSource::kSymbols:
+      case DataSource::kRawSymbols:
+      case DataSource::kShortSymbols:
+      case DataSource::kFullSymbols:
+        return true;
+      case DataSource::kCompileUnits:
+      case DataSource::kInlines:
+        return debug_file().format() == FileFormat::kSourceMap;
+      default:
+        return false;
+    }
   }
 };
 

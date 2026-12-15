@@ -1646,6 +1646,54 @@ Bloaty::Bloaty(const InputFileFactory& factory, const AnalysisOptions& options,
   AddBuiltInSources(data_sources, options);
 }
 
+static const char* FileFormatName(FileFormat format) {
+  switch (format) {
+    case FileFormat::kElf:
+      return "ELF";
+    case FileFormat::kMachO:
+      return "Mach-O";
+    case FileFormat::kWebAssembly:
+      return "WebAssembly";
+    case FileFormat::kPE:
+      return "PE";
+    case FileFormat::kSourceMap:
+      return "Source map";
+  }
+  return "unknown";
+}
+
+static const char* DataSourceName(DataSource source) {
+  for (const auto& def : data_sources) {
+    if (def.number == source) {
+      return def.name;
+    }
+  }
+  return source == DataSource::kRawRanges ? "rawranges" : "unknown";
+}
+
+void ObjectFile::CheckSupported(DataSource source) const {
+  if (SupportsDataSource(source)) {
+    return;
+  }
+  const char* fmt = FileFormatName(format());
+  const char* name = DataSourceName(source);
+  // ELF/Mach-O only reject compileunits/inlines on object files, and
+  // WebAssembly only rejects them when no source map is attached.
+  if (source == DataSource::kCompileUnits || source == DataSource::kInlines) {
+    if (format() == FileFormat::kElf || format() == FileFormat::kMachO) {
+      THROWF(
+          "$0: unsupported data source '$1' on object files (only binaries "
+          "and shared libraries)",
+          fmt, name);
+    }
+    if (format() == FileFormat::kWebAssembly) {
+      THROWF("$0: unsupported data source '$1' (requires a source map)", fmt,
+             name);
+    }
+  }
+  THROWF("$0: unsupported data source '$1'", fmt, name);
+}
+
 std::unique_ptr<ObjectFile> TryOpenObjectFile(
     std::unique_ptr<InputFile>& file) {
   auto object_file = TryOpenELFFile(file);
@@ -1992,6 +2040,12 @@ static void ScanAndRollupObjectFile(const ObjectFile& file,
                                     const TraceOptions& options,
                                     const InputFileFactory* file_factory,
                                     Rollup* rollup, DualMaps* maps) {
+  for (const ScanSource& source : sources) {
+    if (source.data_source != DataSource::kInputFiles) {
+      file.CheckSupported(source.data_source);
+    }
+  }
+
   std::vector<std::unique_ptr<RangeSink>> sinks;
   std::vector<RangeSink*> sink_ptrs;
   std::vector<RangeSink*> filename_sink_ptrs;
