@@ -283,12 +283,13 @@ class Rollup {
   }
 
   // Prints a graphical representation of the rollup.
-  void CreateRollupOutput(const Options& options, RollupOutput* output) const {
+  void CreateRollupOutput(const RollupOptions& options,
+                          RollupOutput* output) const {
     CreateDiffModeRollupOutput(nullptr, options, output);
     output->diff_mode_ = false;
   }
 
-  void CreateDiffModeRollupOutput(Rollup* base, const Options& options,
+  void CreateDiffModeRollupOutput(Rollup* base, const RollupOptions& options,
                                   RollupOutput* output) const {
     RollupRow* row = &output->toplevel_row_;
     row->size.vm = vm_total_;
@@ -417,14 +418,15 @@ class Rollup {
     }
   }
 
-  void CreateRows(RollupRow* row, const Rollup* base, const Options& options,
-                  bool is_toplevel) const;
+  void CreateRows(RollupRow* row, const Rollup* base,
+                  const RollupOptions& options, bool is_toplevel) const;
   void SortAndAggregateRows(RollupRow* row, const Rollup* base,
-                            const Options& options, bool is_toplevel) const;
+                            const RollupOptions& options,
+                            bool is_toplevel) const;
 };
 
 void Rollup::CreateRows(RollupRow* row, const Rollup* base,
-                        const Options& options, bool is_toplevel) const {
+                        const RollupOptions& options, bool is_toplevel) const {
   if (base) {
     // For a diff, the percentage is a comparison against the previous size of
     // the same label at the same level.
@@ -478,7 +480,7 @@ T SaturatingAbs(T value) {
 }
 
 void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
-                                  const Options& options,
+                                  const RollupOptions& options,
                                   bool is_toplevel) const {
   std::vector<RollupRow>& child_rows = row->sorted_children;
 
@@ -501,14 +503,14 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
 
   // First sort by magnitude.
   for (auto& child : child_rows) {
-    switch (options.sort_by()) {
-      case Options::SORTBY_VMSIZE:
+    switch (options.effective_sort_by()) {
+      case SortBy::kVMSize:
         child.sortkey = SaturatingAbs(child.size.vm);
         break;
-      case Options::SORTBY_FILESIZE:
+      case SortBy::kFileSize:
         child.sortkey = SaturatingAbs(child.size.file);
         break;
-      case Options::SORTBY_BOTH:
+      case SortBy::kBoth:
         child.sortkey = std::max(SaturatingAbs(child.size.vm),
                                  SaturatingAbs(child.size.file));
         break;
@@ -520,7 +522,7 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
   std::sort(child_rows.begin(), child_rows.end(), &RollupRow::Compare);
 
   RollupRow others_row(others_label);
-  others_row.other_count = child_rows.size() - options.max_rows_per_level();
+  others_row.other_count = child_rows.size() - options.max_rows_per_level;
   others_row.name = absl::Substitute("[$0 Others]", others_row.other_count);
   Rollup others_rollup;
   Rollup others_base;
@@ -528,7 +530,7 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
   // Filter out everything but the top 'row_limit'.  Add rows that were filtered
   // out to "others_row".
   size_t i = child_rows.size() - 1;
-  while (i >= options.max_rows_per_level()) {
+  while (i >= options.max_rows_per_level) {
     CheckedAdd(&others_row.size.vm, child_rows[i].size.vm);
     CheckedAdd(&others_row.size.file, child_rows[i].size.file);
     if (base) {
@@ -558,14 +560,14 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
 
   // Now sort by actual value (positive or negative).
   for (auto& child : child_rows) {
-    switch (options.sort_by()) {
-      case Options::SORTBY_VMSIZE:
+    switch (options.effective_sort_by()) {
+      case SortBy::kVMSize:
         child.sortkey = child.size.vm;
         break;
-      case Options::SORTBY_FILESIZE:
+      case SortBy::kFileSize:
         child.sortkey = child.size.file;
         break;
-      case Options::SORTBY_BOTH:
+      case SortBy::kBoth:
         if (SaturatingAbs(child.size.vm) > SaturatingAbs(child.size.file)) {
           child.sortkey = child.size.vm;
         } else {
@@ -2134,6 +2136,27 @@ void Bloaty::ScanAndRollupFiles(const std::vector<std::string>& filenames,
   }
 }
 
+static RollupOptions MakeRollupOptions(const Options& options) {
+  RollupOptions rollup;
+  rollup.max_rows_per_level = options.max_rows_per_level();
+  if (options.has_sort_by()) {
+    switch (options.sort_by()) {
+      case Options::SORTBY_BOTH:
+        rollup.sort_by = SortBy::kBoth;
+        break;
+      case Options::SORTBY_VMSIZE:
+        rollup.sort_by = SortBy::kVMSize;
+        break;
+      case Options::SORTBY_FILESIZE:
+        rollup.sort_by = SortBy::kFileSize;
+        break;
+      default:
+        BLOATY_UNREACHABLE();
+    }
+  }
+  return rollup;
+}
+
 void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
   if (input_files_.empty()) {
     THROW("no filename specified");
@@ -2151,6 +2174,7 @@ void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
   }
   ScanAndRollupFiles(input_filenames, &build_ids, &rollup);
 
+  RollupOptions rollup_options = MakeRollupOptions(options);
   if (!base_files_.empty()) {
     Rollup base;
     std::vector<std::string> base_filenames;
@@ -2159,9 +2183,9 @@ void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
     }
     ScanAndRollupFiles(base_filenames, &build_ids, &base);
     rollup.AddEntriesFrom(base);
-    rollup.CreateDiffModeRollupOutput(&base, options, output);
+    rollup.CreateDiffModeRollupOutput(&base, rollup_options, output);
   } else {
-    rollup.CreateRollupOutput(options, output);
+    rollup.CreateRollupOutput(rollup_options, output);
   }
 
   for (const auto& build_id : build_ids) {

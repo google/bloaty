@@ -20,10 +20,23 @@
 
 namespace bloaty {
 
+enum class SortBy {
+  kBoth,
+  kVMSize,
+  kFileSize,
+};
+
 struct TraceOptions {
   int verbose_level = 0;
   std::optional<uint64_t> debug_vmaddr;
   std::optional<uint64_t> debug_fileoff;
+};
+
+struct RollupOptions {
+  int64_t max_rows_per_level = 20;
+  std::optional<SortBy> sort_by;
+
+  SortBy effective_sort_by() const { return sort_by.value_or(SortBy::kBoth); }
 };
 
 }  // namespace bloaty
