@@ -1294,8 +1294,7 @@ static void ReadELFSegments(RangeSink* sink) {
 // reader directly on them.  At the moment we don't attempt to make these
 // work with object files.
 
-void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf,
-                       RangeSink* sink) {
+void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf) {
   ElfFile elf(file.data());
   if (!elf.IsOpen()) {
     THROWF("Not an ELF file: $0", file.filename());
@@ -1359,10 +1358,12 @@ void ReadDWARFSections(const InputFile& file, dwarf::File* dwarf,
     if (string_view* member = dwarf->GetFieldByName(name)) {
       switch (compression_type) {
         case SectionCompressionType::Zlib:
-          *member = sink->ZlibDecompress(contents, uncompressed_size);
+          *member = ZlibDecompress(contents, uncompressed_size,
+                                   &dwarf->owned_buffers);
           break;
         case SectionCompressionType::Zstd:
-          *member = sink->ZstdDecompress(contents, uncompressed_size);
+          *member = ZstdDecompress(contents, uncompressed_size,
+                                   &dwarf->owned_buffers);
           break;
         default:
           *member = section.contents();
@@ -1451,19 +1452,19 @@ class ElfObjectFile : public ObjectFile {
           NameMunger empty_munger;
           RangeSink symbol_sink(&debug_file().file_data(), sink->options(),
                                 DataSource::kRawSymbols,
-                                &sinks[0]->MapAtIndex(0), nullptr);
+                                &sinks[0]->MapAtIndex(0));
           symbol_sink.AddOutput(&symbol_map, &empty_munger);
           ReadELFSymbols(debug_file().file_data(), &symbol_sink, nullptr,
                          false);
           dwarf::File dwarf;
-          ReadDWARFSections(debug_file().file_data(), &dwarf, sink);
+          ReadDWARFSections(debug_file().file_data(), &dwarf);
           ReadDWARFCompileUnits(dwarf, symbol_map, sink);
           break;
         }
         case DataSource::kInlines: {
           CheckNotObject("inlines", sink);
           dwarf::File dwarf;
-          ReadDWARFSections(debug_file().file_data(), &dwarf, sink);
+          ReadDWARFSections(debug_file().file_data(), &dwarf);
           ReadDWARFInlines(dwarf, sink, true);
           DoReadELFSections(sink, kReportByEscapedSectionName);
           break;
@@ -1503,7 +1504,7 @@ class ElfObjectFile : public ObjectFile {
     DualMap base_map;
     NameMunger empty_munger;
     RangeSink base_sink(&file_data(), bloaty::Options(), DataSource::kSegments,
-                        nullptr, nullptr);
+                        nullptr);
     base_sink.AddOutput(&base_map, &empty_munger);
     std::vector<RangeSink*> sink_ptrs{&base_sink};
     ProcessFile(sink_ptrs);
@@ -1511,7 +1512,7 @@ class ElfObjectFile : public ObjectFile {
     // Could optimize this not to build the whole table if necessary.
     SymbolTable symbol_table;
     RangeSink symbol_sink(&file_data(), bloaty::Options(), symbol_source,
-                          &base_map, nullptr);
+                          &base_map);
     symbol_sink.AddOutput(&info->symbol_map, &empty_munger);
     ReadELFSymbols(debug_file().file_data(), &symbol_sink, &symbol_table,
                    false);

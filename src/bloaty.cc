@@ -1121,13 +1121,11 @@ std::unique_ptr<InputFile> MmapInputFileFactory::OpenFile(
 // RangeSink ///////////////////////////////////////////////////////////////////
 
 RangeSink::RangeSink(const InputFile* file, const Options& options,
-                     DataSource data_source, const DualMap* translator,
-                     google::protobuf::Arena* arena)
+                     DataSource data_source, const DualMap* translator)
     : file_(file),
       options_(options),
       data_source_(data_source),
-      translator_(translator),
-      arena_(arena) {}
+      translator_(translator) {}
 
 RangeSink::~RangeSink() {}
 
@@ -1426,11 +1424,9 @@ std::string_view RangeSink::TranslateVMToFile(uint64_t address) {
   return file_->data().substr(translated);
 }
 
-std::string_view RangeSink::ZlibDecompress(std::string_view data,
-                                           uint64_t uncompressed_size) {
-  if (!arena_) {
-    THROW("This range sink isn't prepared to zlib decompress.");
-  }
+std::string_view ZlibDecompress(
+    std::string_view data, uint64_t uncompressed_size,
+    std::vector<std::unique_ptr<char[]>>* owned_buffers) {
   uint64_t mb = 1 << 20;
   // Limit for uncompressed size is 30x the compressed size + 128MB.
   if (uncompressed_size >
@@ -1441,23 +1437,21 @@ std::string_view RangeSink::ZlibDecompress(std::string_view data,
             data.size(), uncompressed_size);
     return std::string_view();
   }
-  unsigned char* dbuf =
-      arena_->google::protobuf::Arena::CreateArray<unsigned char>(
-          arena_, uncompressed_size);
+  std::unique_ptr<char[]> buf(new char[static_cast<size_t>(uncompressed_size)]);
+  unsigned char* dbuf = reinterpret_cast<unsigned char*>(buf.get());
   uLongf zliblen = uncompressed_size;
   if (uncompress(dbuf, &zliblen, (unsigned char*)(data.data()), data.size()) !=
       Z_OK) {
     THROW("Error decompressing debug info");
   }
+  owned_buffers->push_back(std::move(buf));
   string_view sv(reinterpret_cast<char*>(dbuf), zliblen);
   return sv;
 }
 
-std::string_view RangeSink::ZstdDecompress(std::string_view data,
-                                           uint64_t uncompressed_size) {
-  if (!arena_) {
-    THROW("This range sink isn't prepared to zstd decompress.");
-  }
+std::string_view ZstdDecompress(
+    std::string_view data, uint64_t uncompressed_size,
+    std::vector<std::unique_ptr<char[]>>* owned_buffers) {
   uint64_t mb = 1 << 20;
   // Limit for uncompressed size is 30x the compressed size + 128MB.
   if (uncompressed_size >
@@ -1468,8 +1462,8 @@ std::string_view RangeSink::ZstdDecompress(std::string_view data,
         data.size(), uncompressed_size);
     return std::string_view();
   }
-  char* dbuf =
-      google::protobuf::Arena::CreateArray<char>(arena_, uncompressed_size);
+  std::unique_ptr<char[]> buf(new char[static_cast<size_t>(uncompressed_size)]);
+  char* dbuf = buf.get();
   size_t zstd_len = uncompressed_size;
   size_t decompress_len =
       ZSTD_decompress(dbuf, uncompressed_size, data.data(), data.size());
@@ -1479,6 +1473,7 @@ std::string_view RangeSink::ZstdDecompress(std::string_view data,
   } else if (decompress_len != zstd_len) {
     THROW("Error decompressing debug info: size mismatch");
   }
+  owned_buffers->push_back(std::move(buf));
   string_view sv(dbuf, zstd_len);
   return sv;
 }
@@ -1631,17 +1626,11 @@ class Bloaty {
   std::vector<InputFileInfo> base_files_;
   std::map<std::string, std::string> debug_files_;
   std::map<std::string, std::string> sourcemap_files_;
-
-  // For allocating memory, like to decompress compressed sections.
-  std::unique_ptr<google::protobuf::Arena> arena_;
 };
 
 Bloaty::Bloaty(const InputFileFactory& factory, const Options& options,
                ShowDomain show_domain)
-    : file_factory_(factory),
-      options_(options),
-      show_domain_(show_domain),
-      arena_(std::make_unique<google::protobuf::Arena>()) {
+    : file_factory_(factory), options_(options), show_domain_(show_domain) {
   AddBuiltInSources(data_sources, options);
 }
 
@@ -1981,8 +1970,8 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
   std::vector<RangeSink*> filename_sink_ptrs;
 
   // Base map always goes first.
-  sinks.push_back(std::make_unique<RangeSink>(
-      &file->file_data(), options_, DataSource::kSegments, nullptr, nullptr));
+  sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options_,
+                                              DataSource::kSegments, nullptr));
   NameMunger empty_munger;
   sinks.back()->AddOutput(maps.base_map(), &empty_munger);
   sink_ptrs.push_back(sinks.back().get());
@@ -1990,7 +1979,7 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
   for (auto source : sources_) {
     sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options_,
                                                 source->effective_source,
-                                                maps.base_map(), arena_.get()));
+                                                maps.base_map()));
     sinks.back()->AddOutput(maps.AppendMap(), source->munger.get());
     // We handle the kInputFiles data source internally, without handing it off
     // to the file format implementation.  This seems slightly simpler, since

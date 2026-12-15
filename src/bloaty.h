@@ -120,8 +120,7 @@ class MmapInputFileFactory : public InputFileFactory {
 class RangeSink {
  public:
   RangeSink(const InputFile* file, const Options& options,
-            DataSource data_source, const DualMap* translator,
-            google::protobuf::Arena* arena);
+            DataSource data_source, const DualMap* translator);
   RangeSink(const RangeSink&) = delete;
   RangeSink& operator=(const RangeSink&) = delete;
   ~RangeSink();
@@ -212,18 +211,6 @@ class RangeSink {
   std::string_view TranslateVMToFile(uint64_t address);
   const DualMap* Translator() { return translator_; }
 
-  // Decompresses zlib-formatted data and returns the decompressed data.
-  // Since the decompressed data is not actually part of the file, any
-  // Add*Range() calls to this region will be no-ops.
-  std::string_view ZlibDecompress(std::string_view contents,
-                                  uint64_t uncompressed_size);
-
-  // Decompresses zstd-formatted data and returns the decompressed data.
-  // Since the decompressed data is not actually part of the file, any
-  // Add*Range() calls to this region will be no-ops.
-  std::string_view ZstdDecompress(std::string_view contents,
-                                  uint64_t uncompressed_size);
-
   static constexpr uint64_t kUnknownSize = RangeMap::kUnknownSize;
 
  private:
@@ -250,8 +237,17 @@ class RangeSink {
   DataSource data_source_;
   const DualMap* translator_;
   std::vector<std::pair<DualMap*, const NameMunger*>> outputs_;
-  google::protobuf::Arena* arena_;
 };
+
+// Decompresses zlib/zstd-formatted data, appending the backing buffer to
+// |owned_buffers|. Since the decompressed data is not part of the file, any
+// RangeSink::Add*Range() calls to this region will be no-ops.
+std::string_view ZlibDecompress(
+    std::string_view contents, uint64_t uncompressed_size,
+    std::vector<std::unique_ptr<char[]>>* owned_buffers);
+std::string_view ZstdDecompress(
+    std::string_view contents, uint64_t uncompressed_size,
+    std::vector<std::unique_ptr<char[]>>* owned_buffers);
 
 // NameMunger //////////////////////////////////////////////////////////////////
 

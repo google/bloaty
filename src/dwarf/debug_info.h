@@ -49,9 +49,11 @@
 #define BLOATY_DWARF_DEBUG_INFO_H_
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "absl/strings/substitute.h"
 #include "dwarf/attr.h"
@@ -62,13 +64,12 @@
 namespace bloaty {
 
 class InputFile;
-class RangeSink;
 
 namespace dwarf {
 
 struct File;
 
-typedef void OpenDwarf(const InputFile& file, File* dwarf, RangeSink* sink);
+typedef void OpenDwarf(const InputFile& file, File* dwarf);
 
 struct File {
   std::string_view debug_abbrev;
@@ -88,6 +89,8 @@ struct File {
   const InputFile* file;
   OpenDwarf* open;
   Endian endian;
+  // Backing buffers for decompressed sections referenced by string_view fields.
+  std::vector<std::unique_ptr<char[]>> owned_buffers;
 
   std::string_view* GetFieldByName(std::string_view name);
   void SetFieldByName(std::string_view name, std::string_view contents) {
