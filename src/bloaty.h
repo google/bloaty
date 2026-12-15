@@ -60,8 +60,6 @@ class InputFile {
   InputFile(std::string_view filename) : filename_(filename) {}
   InputFile(const InputFile&) = delete;
   InputFile& operator=(const InputFile&) = delete;
-  virtual bool TryOpen(std::string_view filename,
-                       std::unique_ptr<InputFile>& file) = 0;
   virtual ~InputFile() {}
 
   const std::string& filename() const { return filename_; }
@@ -74,19 +72,32 @@ class InputFile {
   std::string_view data_;
 };
 
+class MemoryInputFile final : public InputFile {
+ public:
+  explicit MemoryInputFile(std::string_view data,
+                           std::string_view filename = "mem")
+      : InputFile(filename) {
+    data_ = data;
+  }
+};
+
 class InputFileFactory {
  public:
   virtual ~InputFileFactory() {}
 
+  // Returns nullptr if the file could not be opened without printing or
+  // throwing.  If |error| is non-null, writes a diagnostic to |*error|.
+  virtual std::unique_ptr<InputFile> TryOpenFile(
+      std::string_view filename, std::string* error = nullptr) const = 0;
+
   // Throws if the file could not be opened.
-  virtual std::unique_ptr<InputFile> OpenFile(
-      const std::string& filename) const = 0;
+  std::unique_ptr<InputFile> OpenFile(const std::string& filename) const;
 };
 
 class MmapInputFileFactory : public InputFileFactory {
  public:
-  std::unique_ptr<InputFile> OpenFile(
-      const std::string& filename) const override;
+  std::unique_ptr<InputFile> TryOpenFile(
+      std::string_view filename, std::string* error = nullptr) const override;
 };
 
 // NOTE: all sizes are uint64, even on 32-bit platforms:

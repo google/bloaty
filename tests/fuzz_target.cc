@@ -21,29 +21,19 @@ using std::string_view;
 
 namespace bloaty {
 
-class StringPieceInputFile : public InputFile {
- public:
-  StringPieceInputFile(string_view data)
-      : InputFile("fake_StringPieceInputFile_file") {
-    data_ = data;
-  }
-
-  bool TryOpen(std::string_view /* filename */,
-               std::unique_ptr<InputFile>& file) override {
-    file.reset(new StringPieceInputFile(data_));
-    return true;
-  }
-};
-
 class StringPieceInputFileFactory : public InputFileFactory {
  public:
   StringPieceInputFileFactory(string_view data) : data_(data) {}
 
  private:
   string_view data_;
-  std::unique_ptr<InputFile> OpenFile(
-      const std::string& /* filename */) const override {
-    return std::unique_ptr<InputFile>(new StringPieceInputFile(data_));
+  std::unique_ptr<InputFile> TryOpenFile(
+      std::string_view filename, std::string* /* error */) const override {
+    if (filename != "dummy_filename") {
+      return nullptr;
+    }
+    return std::make_unique<MemoryInputFile>(data_,
+                                             "fake_StringPieceInputFile_file");
   }
 };
 
