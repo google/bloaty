@@ -930,12 +930,8 @@ class MmapInputFile : public InputFile {
   MmapInputFile& operator=(const MmapInputFile&) = delete;
   ~MmapInputFile() override;
 
-  bool TryOpen(std::string_view filename,
-               std::unique_ptr<InputFile>& file) override {
-    return DoTryOpen(filename, file);
-  }
   static bool DoTryOpen(std::string_view filename,
-                        std::unique_ptr<InputFile>& file);
+                        std::unique_ptr<InputFile>& file, std::string* error);
 };
 
 class FileDescriptor {
@@ -955,21 +951,26 @@ class FileDescriptor {
 };
 
 bool MmapInputFile::DoTryOpen(std::string_view filename,
-                              std::unique_ptr<InputFile>& file) {
+                              std::unique_ptr<InputFile>& file,
+                              std::string* error) {
   std::string str(filename);
   FileDescriptor fd(open(str.c_str(), O_RDONLY));
   struct stat buf;
   const char* map;
 
   if (fd.fd() < 0) {
-    std::cerr << absl::Substitute("couldn't open file '$0': $1\n", filename,
-                                  strerror(errno));
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't open file '$0': $1\n", filename,
+                                strerror(errno));
+    }
     return false;
   }
 
   if (fstat(fd.fd(), &buf) < 0) {
-    std::cerr << absl::Substitute("couldn't stat file '$0': $1\n", filename,
-                                  strerror(errno));
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't stat file '$0': $1\n", filename,
+                                strerror(errno));
+    }
     return false;
   }
 
@@ -977,8 +978,10 @@ bool MmapInputFile::DoTryOpen(std::string_view filename,
       mmap(nullptr, buf.st_size, PROT_READ, MAP_SHARED, fd.fd(), 0));
 
   if (map == MAP_FAILED) {
-    std::cerr << absl::Substitute("couldn't mmap file '$0': $1", filename,
-                                  strerror(errno));
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't mmap file '$0': $1", filename,
+                                strerror(errno));
+    }
     return false;
   }
 
@@ -998,11 +1001,11 @@ MmapInputFile::~MmapInputFile() {
   }
 }
 
-std::unique_ptr<InputFile> MmapInputFileFactory::OpenFile(
-    const std::string& filename) const {
+std::unique_ptr<InputFile> MmapInputFileFactory::TryOpenFile(
+    std::string_view filename, std::string* error) const {
   std::unique_ptr<InputFile> ret;
-  if (!MmapInputFile::DoTryOpen(filename, ret)) {
-    THROW("Failed to open file.");
+  if (!MmapInputFile::DoTryOpen(filename, ret, error)) {
+    return nullptr;
   }
   return ret;
 }
@@ -1018,12 +1021,8 @@ class Win32MMapInputFile : public InputFile {
   Win32MMapInputFile& operator=(const Win32MMapInputFile&) = delete;
   ~Win32MMapInputFile() override;
 
-  bool TryOpen(std::string_view filename,
-               std::unique_ptr<InputFile>& file) override {
-    return DoTryOpen(filename, file);
-  }
   static bool DoTryOpen(std::string_view filename,
-                        std::unique_ptr<InputFile>& file);
+                        std::unique_ptr<InputFile>& file, std::string* error);
 };
 
 class Win32Handle {
@@ -1049,7 +1048,8 @@ Win32MMapInputFile::Win32MMapInputFile(string_view filename, string_view data)
 }
 
 bool Win32MMapInputFile::DoTryOpen(std::string_view filename,
-                                   std::unique_ptr<InputFile>& file) {
+                                   std::unique_ptr<InputFile>& file,
+                                   std::string* error) {
   std::string str(filename);
   Win32Handle fd(::CreateFileA(str.c_str(), FILE_GENERIC_READ, FILE_SHARE_READ,
                                NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
@@ -1058,29 +1058,37 @@ bool Win32MMapInputFile::DoTryOpen(std::string_view filename,
   const char* map;
 
   if (fd.h() == INVALID_HANDLE_VALUE) {
-    std::cerr << absl::Substitute("couldn't open file '$0': $1", filename,
-                                  ::GetLastError());
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't open file '$0': $1", filename,
+                                ::GetLastError());
+    }
     return false;
   }
 
   if (!::GetFileSizeEx(fd.h(), &li)) {
-    std::cerr << absl::Substitute("couldn't stat file '$0': $1", filename,
-                                  ::GetLastError());
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't stat file '$0': $1", filename,
+                                ::GetLastError());
+    }
     return false;
   }
 
   Win32Handle mapfd(
       ::CreateFileMappingA(fd.h(), NULL, PAGE_READONLY, 0, 0, nullptr));
   if (!mapfd.h()) {
-    std::cerr << absl::Substitute("couldn't create file mapping '$0': $1",
-                                  filename, ::GetLastError());
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't create file mapping '$0': $1",
+                                filename, ::GetLastError());
+    }
     return false;
   }
 
   map = static_cast<char*>(::MapViewOfFile(mapfd.h(), FILE_MAP_READ, 0, 0, 0));
   if (!map) {
-    std::cerr << absl::Substitute("couldn't MapViewOfFile file '$0': $1",
-                                  filename, ::GetLastError());
+    if (error != nullptr) {
+      *error = absl::Substitute("couldn't MapViewOfFile file '$0': $1",
+                                filename, ::GetLastError());
+    }
     return false;
   }
 
@@ -1095,16 +1103,29 @@ Win32MMapInputFile::~Win32MMapInputFile() {
   }
 }
 
-std::unique_ptr<InputFile> MmapInputFileFactory::OpenFile(
-    const std::string& filename) const {
+std::unique_ptr<InputFile> MmapInputFileFactory::TryOpenFile(
+    std::string_view filename, std::string* error) const {
   std::unique_ptr<InputFile> ret;
-  if (!Win32MMapInputFile::DoTryOpen(filename, ret)) {
-    THROW("Failed to open file.");
+  if (!Win32MMapInputFile::DoTryOpen(filename, ret, error)) {
+    return nullptr;
   }
   return ret;
 }
 
 #endif
+
+std::unique_ptr<InputFile> InputFileFactory::OpenFile(
+    const std::string& filename) const {
+  std::string error;
+  std::unique_ptr<InputFile> ret = TryOpenFile(filename, &error);
+  if (!ret) {
+    if (!error.empty()) {
+      std::cerr << error;
+    }
+    THROW("Failed to open file.");
+  }
+  return ret;
+}
 
 // RangeSink ///////////////////////////////////////////////////////////////////
 

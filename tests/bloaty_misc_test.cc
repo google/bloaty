@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -315,16 +316,24 @@ TEST(ParseOptionsTest, DomainDoesNotLeakAcrossCalls) {
 
 namespace {
 
-class MemoryInputFile : public bloaty::InputFile {
+using bloaty::MemoryInputFile;
+
+class MapFileFactory final : public bloaty::InputFileFactory {
  public:
-  explicit MemoryInputFile(std::string_view data,
-                           std::string_view filename = "mem")
-      : InputFile(filename) {
-    data_ = data;
+  MapFileFactory() = default;
+  explicit MapFileFactory(std::map<std::string, std::string> files)
+      : files(std::move(files)) {}
+  std::unique_ptr<bloaty::InputFile> TryOpenFile(
+      std::string_view filename, std::string* /*error*/) const override {
+    std::string key(filename);
+    opened.push_back(key);
+    auto it = files.find(key);
+    return it == files.end()
+               ? nullptr
+               : std::make_unique<MemoryInputFile>(it->second, filename);
   }
-  bool TryOpen(std::string_view, std::unique_ptr<bloaty::InputFile>&) override {
-    return false;
-  }
+  std::map<std::string, std::string> files;
+  mutable std::vector<std::string> opened;
 };
 
 void AppendLE32(std::string* out, uint32_t value) {
@@ -660,18 +669,6 @@ TEST(DisassembleTest, ReferenceScanRequiresX86_64) {
 // Uses an in-memory Mach-O with LC_UUID and a custom InputFileFactory to avoid
 // creating paths past Windows MAX_PATH (tests/lit.cfg defines no POSIX gate).
 TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
-  class SingleBufferFileFactory : public bloaty::InputFileFactory {
-   public:
-    explicit SingleBufferFileFactory(std::string_view data) : data_(data) {}
-    std::unique_ptr<bloaty::InputFile> OpenFile(
-        const std::string& filename) const override {
-      return std::make_unique<MemoryInputFile>(data_, filename);
-    }
-
-   private:
-    std::string_view data_;
-  };
-
   std::string macho;
   // mach_header_64 (32 bytes): MH_MAGIC_64, CPU_TYPE_X86_64, subtype 3,
   // MH_EXECUTE, 1 load command (24-byte LC_UUID).
@@ -691,8 +688,8 @@ TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
   AppendLE32(&macho, 0x090a0b0c);
   AppendLE32(&macho, 0x0d0e0f10);
 
-  SingleBufferFileFactory factory(macho);
   const std::string long_name(300, 'b');
+  MapFileFactory factory({{long_name, macho}, {"short", macho}});
 
   // Auto-load probe (TryAutoLoadDsym) silently ignores an unprobable path.
   {
@@ -919,4 +916,24 @@ TEST(ConfigProtoTest, InvalidSyntaxLeavesOptionsUnchanged) {
   EXPECT_EQ(options.filenames, (std::vector<std::string>{"keep.bin"}));
   EXPECT_EQ(options.rollup.max_rows_per_level, 12);
   EXPECT_FALSE(options.dump_raw_map);
+}
+
+TEST(InputFileFactoryTest, TryOpenFile) {
+  bloaty::MmapInputFileFactory mmap_factory;
+  std::unique_ptr<bloaty::InputFile> file;
+  EXPECT_NO_THROW(
+      file = mmap_factory.TryOpenFile("nonexistent_bloaty_test_file.bin"));
+  EXPECT_EQ(file, nullptr);
+
+  std::string error;
+  EXPECT_NO_THROW(file = mmap_factory.TryOpenFile(
+                      "nonexistent_bloaty_test_file.bin", &error));
+  EXPECT_EQ(file, nullptr);
+  EXPECT_FALSE(error.empty());
+
+  const std::string long_name(300, 'x');
+  error.clear();
+  EXPECT_NO_THROW(file = mmap_factory.TryOpenFile(long_name, &error));
+  EXPECT_EQ(file, nullptr);
+  EXPECT_FALSE(error.empty());
 }
