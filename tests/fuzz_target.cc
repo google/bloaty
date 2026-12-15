@@ -12,55 +12,65 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
 #include <string_view>
 
 #include "bloaty.h"
-#include "strarr.h"
 
-using std::string_view;
+namespace {
 
-namespace bloaty {
-
-class StringPieceInputFileFactory : public InputFileFactory {
- public:
-  StringPieceInputFileFactory(string_view data) : data_(data) {}
-
- private:
-  string_view data_;
-  std::unique_ptr<InputFile> TryOpenFile(
-      std::string_view filename, std::string* /* error */) const override {
-    if (filename != "dummy_filename") {
-      return nullptr;
-    }
-    return std::make_unique<MemoryInputFile>(data_,
-                                             "fake_StringPieceInputFile_file");
-  }
+// Sources scanned when supported; kSegments is the fallback below.
+constexpr bloaty::DataSource kSources[] = {
+    bloaty::DataSource::kSections,       bloaty::DataSource::kShortSymbols,
+    bloaty::DataSource::kCompileUnits,   bloaty::DataSource::kInlines,
+    bloaty::DataSource::kArchiveMembers,
 };
 
-void RunBloaty(const InputFileFactory& factory,
-               const std::string& data_source) {
-  bloaty::RollupOutput output;
-  bloaty::AnalysisOptions options;
-  std::string error;
-  options.data_sources.push_back(data_source);
-  options.filenames.push_back("dummy_filename");
-  bloaty::BloatyMain(options, factory, bloaty::OutputOptions(), &output,
-                     &error);
+bool TryScan(const bloaty::ObjectFile& file, bloaty::DataSource source) {
+  try {
+    bloaty::RollupOutput output;
+    bloaty::ScanObjectFile(file, std::span(&source, 1), &output);
+    return true;
+  } catch (const bloaty::Error&) {
+    return false;
+  }
 }
 
-}  // namespace bloaty
+}  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-  const char* data2 = reinterpret_cast<const char*>(data);
-  bloaty::StringPieceInputFileFactory factory(string_view(data2, size));
+  std::unique_ptr<bloaty::InputFile> input =
+      std::make_unique<bloaty::MemoryInputFile>(
+          std::string_view(reinterpret_cast<const char*>(data), size),
+          "fuzz_input");
 
-  // Try all of the data sources.
-  RunBloaty(factory, "segments");
-  RunBloaty(factory, "sections");
-  RunBloaty(factory, "symbols");
-  RunBloaty(factory, "compileunits");
-  RunBloaty(factory, "inlines");
-  RunBloaty(factory, "armembers");
+  std::unique_ptr<bloaty::ObjectFile> file;
+  try {
+    file = bloaty::TryOpenObjectFile(input);
+    if (!file) return 0;
+  } catch (const bloaty::Error&) {
+    return 0;
+  }
 
+  // Fuzz ELF NoteIter, Mach-O LC_UUID, and Wasm sourceMappingURL without
+  // letting malformed metadata block the scans below.
+  try {
+    (void)file->GetBuildId();
+  } catch (const bloaty::Error&) {
+  }
+
+  bool scanned = false;
+  for (bloaty::DataSource source : kSources) {
+    if (!file->SupportsDataSource(source)) continue;
+    scanned |= TryScan(*file, source);
+  }
+  if (!scanned) {
+    // kSegments already ran as each scan's base map; only retry it when every
+    // scan above threw (e.g., ELF with corrupt section headers).
+    TryScan(*file, bloaty::DataSource::kSegments);
+  }
   return 0;
 }
