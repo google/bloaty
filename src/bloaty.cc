@@ -1120,7 +1120,7 @@ std::unique_ptr<InputFile> MmapInputFileFactory::OpenFile(
 
 // RangeSink ///////////////////////////////////////////////////////////////////
 
-RangeSink::RangeSink(const InputFile* file, const Options& options,
+RangeSink::RangeSink(const InputFile* file, const TraceOptions& options,
                      DataSource data_source, const DualMap* translator)
     : file_(file),
       options_(options),
@@ -1129,19 +1129,18 @@ RangeSink::RangeSink(const InputFile* file, const Options& options,
 
 RangeSink::~RangeSink() {}
 
-uint64_t debug_vmaddr = -1;
-uint64_t debug_fileoff = -1;
-
 bool RangeSink::ContainsVerboseVMAddr(uint64_t vmaddr, uint64_t vmsize) {
-  return options_.verbose_level() > 1 ||
-         (options_.has_debug_vmaddr() && options_.debug_vmaddr() >= vmaddr &&
-          options_.debug_vmaddr() < (vmaddr + vmsize));
+  return options_.verbose_level > 1 ||
+         (options_.debug_vmaddr.has_value() &&
+          *options_.debug_vmaddr >= vmaddr &&
+          *options_.debug_vmaddr < (vmaddr + vmsize));
 }
 
 bool RangeSink::ContainsVerboseFileOffset(uint64_t fileoff, uint64_t filesize) {
-  return options_.verbose_level() > 1 ||
-         (options_.has_debug_fileoff() && options_.debug_fileoff() >= fileoff &&
-          options_.debug_fileoff() < (fileoff + filesize));
+  return options_.verbose_level > 1 ||
+         (options_.debug_fileoff.has_value() &&
+          *options_.debug_fileoff >= fileoff &&
+          *options_.debug_fileoff < (fileoff + filesize));
 }
 
 bool RangeSink::IsVerboseForVMRange(uint64_t vmaddr, uint64_t vmsize) {
@@ -1157,7 +1156,7 @@ bool RangeSink::IsVerboseForVMRange(uint64_t vmaddr, uint64_t vmsize) {
     return true;
   }
 
-  if (translator_ && options_.has_debug_fileoff()) {
+  if (translator_ && options_.debug_fileoff.has_value()) {
     RangeMap vm_map;
     RangeMap file_map;
     bool contains = false;
@@ -1189,7 +1188,7 @@ bool RangeSink::IsVerboseForFileRange(uint64_t fileoff, uint64_t filesize) {
     return true;
   }
 
-  if (translator_ && options_.has_debug_vmaddr()) {
+  if (translator_ && options_.debug_vmaddr.has_value()) {
     RangeMap vm_map;
     RangeMap file_map;
     bool contains = false;
@@ -1960,24 +1959,37 @@ struct DualMaps {
   std::vector<std::unique_ptr<DualMap>> maps_;
 };
 
+static TraceOptions MakeTraceOptions(const Options& options) {
+  TraceOptions trace;
+  trace.verbose_level = options.verbose_level();
+  if (options.has_debug_vmaddr()) {
+    trace.debug_vmaddr = options.debug_vmaddr();
+  }
+  if (options.has_debug_fileoff()) {
+    trace.debug_fileoff = options.debug_fileoff();
+  }
+  return trace;
+}
+
 void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
                                std::vector<std::string>* out_build_ids) const {
   auto file = GetObjectFile(filename);
 
   DualMaps maps;
+  TraceOptions options = MakeTraceOptions(options_);
   std::vector<std::unique_ptr<RangeSink>> sinks;
   std::vector<RangeSink*> sink_ptrs;
   std::vector<RangeSink*> filename_sink_ptrs;
 
   // Base map always goes first.
-  sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options_,
+  sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options,
                                               DataSource::kSegments, nullptr));
   NameMunger empty_munger;
   sinks.back()->AddOutput(maps.base_map(), &empty_munger);
   sink_ptrs.push_back(sinks.back().get());
 
   for (auto source : sources_) {
-    sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options_,
+    sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options,
                                                 source->effective_source,
                                                 maps.base_map()));
     sinks.back()->AddOutput(maps.AppendMap(), source->munger.get());

@@ -1503,7 +1503,7 @@ class ElfObjectFile : public ObjectFile {
     // build the entire map.
     DualMap base_map;
     NameMunger empty_munger;
-    RangeSink base_sink(&file_data(), bloaty::Options(), DataSource::kSegments,
+    RangeSink base_sink(&file_data(), TraceOptions{}, DataSource::kSegments,
                         nullptr);
     base_sink.AddOutput(&base_map, &empty_munger);
     std::vector<RangeSink*> sink_ptrs{&base_sink};
@@ -1511,7 +1511,7 @@ class ElfObjectFile : public ObjectFile {
 
     // Could optimize this not to build the whole table if necessary.
     SymbolTable symbol_table;
-    RangeSink symbol_sink(&file_data(), bloaty::Options(), symbol_source,
+    RangeSink symbol_sink(&file_data(), TraceOptions{}, symbol_source,
                           &base_map);
     symbol_sink.AddOutput(&info->symbol_map, &empty_munger);
     ReadELFSymbols(debug_file().file_data(), &symbol_sink, &symbol_table,

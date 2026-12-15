@@ -34,7 +34,6 @@
 #include "absl/base/macros.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
-#include "bloaty.pb.h"
 #include "dwarf/attr.h"
 #include "dwarf/debug_info.h"
 #include "dwarf/dwarf_util.h"

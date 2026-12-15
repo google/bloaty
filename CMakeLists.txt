@@ -473,6 +473,7 @@ add_library(libbloaty STATIC
     src/eh_frame.cc
     src/elf.cc
     src/macho.cc
+    src/options.h
     src/pe.cc
     third_party/lief_pe/pe_structures.h
     src/range_map.cc
