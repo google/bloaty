@@ -1,0 +1,8 @@
+# An input shorter than every format's magic number is not an object file.
+# Bloaty reports it as an unknown file type.  It used to fail with a bounds
+# check error ("region out-of-bounds") while it probed the formats.
+
+# RUN: echo x > %t.short
+# RUN: not %bloaty %t.short 2>&1 | %FileCheck %s
+
+# CHECK: {{^}}bloaty: unknown file type for file '{{.*}}.short'{{$}}

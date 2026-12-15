@@ -622,7 +622,7 @@ bool ElfFile::FindSectionByName(std::string_view name, Section* section) const {
 class ArFile {
  public:
   ArFile(string_view data)
-      : magic_(StrictSubstr(data, 0, kMagicSize)),
+      : magic_(data.substr(0, kMagicSize)),
         contents_(data.substr(std::min<size_t>(data.size(), kMagicSize))) {}
 
   bool IsOpen() const { return magic() == string_view(kMagic); }

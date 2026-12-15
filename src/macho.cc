@@ -381,6 +381,10 @@ void ParseSegment(LoadCommand cmd, RangeSink* sink) {
 }
 
 static bool IsObjectFile(string_view data) {
+  constexpr size_t kHeaderSize = sizeof(mach_header);
+  if (data.size() < kHeaderSize || ReadMagic(data) == FAT_CIGAM) {
+    return false;
+  }
   string_view header_data = data;
   auto header = ReadStructAndAdvance<mach_header>(&header_data);
   return header.filetype == MH_OBJECT;
@@ -861,6 +865,10 @@ class MachOObjectFile : public ObjectFile {
 }  // namespace macho
 
 std::unique_ptr<ObjectFile> TryOpenMachOFile(std::unique_ptr<InputFile>& file) {
+  constexpr size_t kMagicSize = sizeof(uint32_t);
+  if (file->data().size() < kMagicSize) {
+    return nullptr;
+  }
   uint32_t magic = macho::ReadMagic(file->data());
 
   // We only support little-endian host and little endian binaries (see

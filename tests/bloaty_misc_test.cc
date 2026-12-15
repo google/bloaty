@@ -974,3 +974,32 @@ TEST(InputFileFactoryTest, RangeSinkRoutesDwoOpens) {
             std::string::npos);
   EXPECT_EQ(factory.opened, (std::vector<std::string>{"missing.dwo"}));
 }
+
+TEST(TryOpenTest, TruncatedMagicReturnsNull) {
+  using std::string_view_literals::operator""sv;
+  for (std::string_view data : {""sv, "abc"sv, "!<arch>"sv}) {
+    std::unique_ptr<bloaty::InputFile> file =
+        std::make_unique<MemoryInputFile>(data);
+    std::unique_ptr<bloaty::ObjectFile> obj;
+    EXPECT_NO_THROW(obj = bloaty::TryOpenELFFile(file));
+    EXPECT_EQ(obj, nullptr);
+    EXPECT_NE(file, nullptr);
+  }
+  for (std::string_view data : {""sv, "\xfe"sv, "\xfe\xed\xfa"sv}) {
+    std::unique_ptr<bloaty::InputFile> file =
+        std::make_unique<MemoryInputFile>(data);
+    std::unique_ptr<bloaty::ObjectFile> obj;
+    EXPECT_NO_THROW(obj = bloaty::TryOpenMachOFile(file));
+    EXPECT_EQ(obj, nullptr);
+    EXPECT_NE(file, nullptr);
+  }
+  for (std::string_view data :
+       {""sv, "\0as"sv, "\0asm"sv, "\0asm\x01\x00\x00"sv}) {
+    std::unique_ptr<bloaty::InputFile> file =
+        std::make_unique<MemoryInputFile>(data);
+    std::unique_ptr<bloaty::ObjectFile> obj;
+    EXPECT_NO_THROW(obj = bloaty::TryOpenWebAssemblyFile(file));
+    EXPECT_EQ(obj, nullptr);
+    EXPECT_NE(file, nullptr);
+  }
+}

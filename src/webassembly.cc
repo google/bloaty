@@ -75,6 +75,11 @@ string_view ReadPiece(size_t bytes, string_view* data) {
 }
 
 bool ReadMagic(string_view* data) {
+  constexpr size_t kHeaderSize =
+      sizeof(uint32_t) + sizeof(uint32_t);  // magic + version
+  if (data->size() < kHeaderSize) {
+    return false;
+  }
   const uint32_t wasm_magic = 0x6d736100;
   auto magic = ReadFixed<uint32_t>(data);
 
