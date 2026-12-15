@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "config_proto.h"
 #include "test.h"
 
 TEST_F(BloatyTest, EmptyObjectFile) {
@@ -264,8 +265,8 @@ TEST_F(BloatyTest, InputFiles) {
                   std::make_tuple(file2, kUnknown, static_cast<int>(size2))});
 
   // Should work with custom data sources.
-  bloaty::Options options;
-  google::protobuf::TextFormat::ParseFromString(R"(
+  bloaty::AnalysisOptions options;
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
     filename: "05-binary.bin"
     filename: "07-binary-stripped.bin"
     custom_data_source {
@@ -278,7 +279,7 @@ TEST_F(BloatyTest, InputFiles) {
     }
     data_source: "rewritten_inputfiles"
   )",
-                                                &options);
+                                      &options));
 
   RunBloatyWithOptions(options, bloaty::OutputOptions());
   AssertChildren(*top_row_, {std::make_tuple("binary", kUnknown,

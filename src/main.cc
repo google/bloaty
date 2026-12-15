@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <cstdio>
 #include <iostream>
 
 #include "bloaty.h"
-#include "bloaty.pb.h"
 
 int main(int argc, char* argv[]) {
-  bloaty::Options options;
+  bloaty::AnalysisOptions options;
   bloaty::OutputOptions output_options;
   std::string error;
   if (!bloaty::ParseOptions(false, &argc, &argv, &options, &output_options,
@@ -41,7 +41,7 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
-  if (!options.dump_raw_map()) {
+  if (!options.dump_raw_map) {
     output.Print(output_options, &std::cout);
   }
   return 0;

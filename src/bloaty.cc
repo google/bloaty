@@ -23,10 +23,13 @@ typedef size_t z_size_t;
 #include <limits.h>
 #include <math.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <zlib.h>
 #include <zstd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -55,13 +58,14 @@ typedef size_t z_size_t;
 #include <sys/types.h>
 
 #include "absl/debugging/internal/demangle.h"
+#include "absl/strings/escaping.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
-#include "bloaty.pb.h"
-#include "google/protobuf/io/zero_copy_stream_impl.h"
-#include "google/protobuf/text_format.h"
+#include "config_proto.h"
 #include "llvm/Demangle/Demangle.h"
 #include "re.h"
 #include "swift/Demangling/Demangle.h"
@@ -75,12 +79,6 @@ namespace bloaty {
 // otherwise.  We would make this thread_local but that's not supported on OS X
 // right now.
 int verbose_level = 0;
-
-struct DataSourceDefinition {
-  DataSource number;
-  const char* name;
-  const char* description;
-};
 
 constexpr DataSourceDefinition data_sources[] = {
     {DataSource::kArchiveMembers, "armembers", "the .o files in a .a file"},
@@ -100,6 +98,10 @@ constexpr DataSourceDefinition data_sources[] = {
     {DataSource::kFullSymbols, "fullsymbols", "full demangled symbols"},
     {DataSource::kShortSymbols, "shortsymbols", "short demangled symbols"},
 };
+
+std::span<const DataSourceDefinition> BuiltInDataSources() {
+  return data_sources;
+}
 
 #define ARRAY_SIZE(array) (sizeof(array) / sizeof(array[0]))
 
@@ -1537,7 +1539,7 @@ struct ConfiguredDataSource {
 
 class Bloaty {
  public:
-  Bloaty(const InputFileFactory& factory, const Options& options,
+  Bloaty(const InputFileFactory& factory, const AnalysisOptions& options,
          ShowDomain show_domain);
   Bloaty(const Bloaty&) = delete;
   Bloaty& operator=(const Bloaty&) = delete;
@@ -1545,23 +1547,24 @@ class Bloaty {
   void AddFilename(const std::string& filename, bool base_file);
   void AddDebugFilename(const std::string& filename);
   void AddSourceMapFilename(const std::string& filename);
-  void AddDsymFilename(const Options& options, const std::string& filename);
+  void AddDsymFilename(const AnalysisOptions& options,
+                       const std::string& filename);
   void TryAutoLoadDsym(const std::string& binary_path,
                        const std::string& build_id);
 
   size_t GetSourceCount() const { return sources_.size(); }
 
-  void DefineCustomDataSource(const CustomDataSource& source);
+  void DefineCustomDataSource(const CustomDataSourceSpec& source);
 
   void AddDataSource(const std::string& name);
-  void ScanAndRollup(const Options& options, RollupOutput* output);
-  void DisassembleFunction(string_view function, const Options& options,
+  void ScanAndRollup(const AnalysisOptions& options, RollupOutput* output);
+  void DisassembleFunction(string_view function, const AnalysisOptions& options,
                            RollupOutput* output);
 
  private:
   template <size_t T>
   void AddBuiltInSources(const DataSourceDefinition (&sources)[T],
-                         const Options& options) {
+                         const AnalysisOptions& options) {
     for (size_t i = 0; i < T; i++) {
       const DataSourceDefinition& source = sources[i];
       auto configured_source = std::make_unique<ConfiguredDataSource>(source);
@@ -1574,13 +1577,13 @@ class Bloaty {
     }
   }
 
-  static DataSource EffectiveSymbolSource(const Options& options) {
-    switch (options.demangle()) {
-      case Options::DEMANGLE_NONE:
+  static DataSource EffectiveSymbolSource(const AnalysisOptions& options) {
+    switch (options.demangle) {
+      case DemangleMode::kNone:
         return DataSource::kRawSymbols;
-      case Options::DEMANGLE_SHORT:
+      case DemangleMode::kShort:
         return DataSource::kShortSymbols;
-      case Options::DEMANGLE_FULL:
+      case DemangleMode::kFull:
         return DataSource::kFullSymbols;
       default:
         BLOATY_UNREACHABLE();
@@ -1606,7 +1609,7 @@ class Bloaty {
       const std::filesystem::path& dsym_bundle, const std::string& binary_name);
 
   const InputFileFactory& file_factory_;
-  const Options options_;
+  const AnalysisOptions options_;
   const ShowDomain show_domain_;
 
   // All data sources, indexed by name.
@@ -1629,7 +1632,7 @@ class Bloaty {
   std::map<std::string, std::string> sourcemap_files_;
 };
 
-Bloaty::Bloaty(const InputFileFactory& factory, const Options& options,
+Bloaty::Bloaty(const InputFileFactory& factory, const AnalysisOptions& options,
                ShowDomain show_domain)
     : file_factory_(factory), options_(options), show_domain_(show_domain) {
   AddBuiltInSources(data_sources, options);
@@ -1764,7 +1767,7 @@ std::filesystem::path Bloaty::GetDsymInternalPath(
 //
 // The strict behaviour is intentional: when users explicitly specify --dsym,
 // they expect it to work and want to know immediately if there are problems.
-void Bloaty::AddDsymFilename(const Options& options,
+void Bloaty::AddDsymFilename(const AnalysisOptions& options,
                              const std::string& filename) {
   std::error_code ec;
   if (!std::filesystem::exists(filename, ec) || ec) {
@@ -1775,7 +1778,7 @@ void Bloaty::AddDsymFilename(const Options& options,
   // Only support dSYM bundles
   if (std::filesystem::is_directory(dsym_bundle, ec) && !ec) {
     bool found_any = false;
-    for (const auto& binary_filename : options.filename()) {
+    for (const auto& binary_filename : options.filenames) {
       std::filesystem::path binary_name =
           std::filesystem::path(binary_filename).filename();
       std::filesystem::path dsym_file =
@@ -1832,31 +1835,31 @@ void Bloaty::TryAutoLoadDsym(const std::string& binary_path,
   }
 }
 
-void Bloaty::DefineCustomDataSource(const CustomDataSource& source) {
-  if (source.base_data_source() == "symbols") {
+void Bloaty::DefineCustomDataSource(const CustomDataSourceSpec& source) {
+  if (source.base_data_source == "symbols") {
     THROW(
         "For custom data sources, use one of {rawsymbols, shortsymbols, "
         "fullsymbols} for base_data_source instead of 'symbols', so you aren't "
         "sensitive to the --demangle parameter.");
   }
 
-  auto iter = all_known_sources_.find(source.base_data_source());
+  auto iter = all_known_sources_.find(source.base_data_source);
 
   if (iter == all_known_sources_.end()) {
     THROWF(
         "custom data source '$0': no such base source '$1'.\nTry "
         "--list-sources to see valid sources.",
-        source.name(), source.base_data_source());
+        source.name, source.base_data_source);
   } else if (!iter->second->munger->IsEmpty()) {
     THROWF("custom data source '$0' tries to depend on custom data source '$1'",
-           source.name(), source.base_data_source());
+           source.name, source.base_data_source);
   }
 
-  all_known_sources_[source.name()] =
+  all_known_sources_[source.name] =
       std::make_unique<ConfiguredDataSource>(iter->second->definition);
-  NameMunger* munger = all_known_sources_[source.name()]->munger.get();
-  for (const auto& regex : source.rewrite()) {
-    munger->AddRegex(regex.pattern(), regex.replacement());
+  NameMunger* munger = all_known_sources_[source.name]->munger.get();
+  for (const auto& regex : source.rewrites) {
+    munger->AddRegex(regex.pattern, regex.replacement);
   }
 }
 
@@ -1961,39 +1964,26 @@ struct DualMaps {
   std::vector<std::unique_ptr<DualMap>> maps_;
 };
 
-static TraceOptions MakeTraceOptions(const Options& options) {
-  TraceOptions trace;
-  trace.verbose_level = options.verbose_level();
-  if (options.has_debug_vmaddr()) {
-    trace.debug_vmaddr = options.debug_vmaddr();
-  }
-  if (options.has_debug_fileoff()) {
-    trace.debug_fileoff = options.debug_fileoff();
-  }
-  return trace;
-}
-
 void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
                                std::vector<std::string>* out_build_ids) const {
   auto file = GetObjectFile(filename);
 
   DualMaps maps;
-  TraceOptions options = MakeTraceOptions(options_);
   std::vector<std::unique_ptr<RangeSink>> sinks;
   std::vector<RangeSink*> sink_ptrs;
   std::vector<RangeSink*> filename_sink_ptrs;
 
   // Base map always goes first.
-  sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options,
-                                              DataSource::kSegments, nullptr));
+  sinks.push_back(std::make_unique<RangeSink>(
+      &file->file_data(), options_.trace, DataSource::kSegments, nullptr));
   NameMunger empty_munger;
   sinks.back()->AddOutput(maps.base_map(), &empty_munger);
   sink_ptrs.push_back(sinks.back().get());
 
   for (auto source : sources_) {
-    sinks.push_back(std::make_unique<RangeSink>(&file->file_data(), options,
-                                                source->effective_source,
-                                                maps.base_map()));
+    sinks.push_back(
+        std::make_unique<RangeSink>(&file->file_data(), options_.trace,
+                                    source->effective_source, maps.base_map()));
     sinks.back()->AddOutput(maps.AppendMap(), source->munger.get());
     // We handle the kInputFiles data source internally, without handing it off
     // to the file format implementation.  This seems slightly simpler, since
@@ -2061,7 +2051,7 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
   (void)filesize;
   assert(filesize == file->file_data().data().size());
 
-  if (verbose_level > 0 || options_.dump_raw_map()) {
+  if (verbose_level > 0 || options_.dump_raw_map) {
     printf("Maps for %s:\n\n", filename.c_str());
     if (show_domain_ != ShowDomain::kShowVM) {
       printf("FILE MAP:\n");
@@ -2078,8 +2068,8 @@ void Bloaty::ScanAndRollupFiles(const std::vector<std::string>& filenames,
                                 std::vector<std::string>* build_ids,
                                 Rollup* rollup) const {
   std::unique_ptr<ReImpl> regex = nullptr;
-  if (options_.has_source_filter()) {
-    regex = std::make_unique<ReImpl>(options_.source_filter());
+  if (options_.rollup.source_filter.has_value()) {
+    regex = std::make_unique<ReImpl>(*options_.rollup.source_filter);
   }
 
   if (filenames.size() == 1) {
@@ -2136,28 +2126,8 @@ void Bloaty::ScanAndRollupFiles(const std::vector<std::string>& filenames,
   }
 }
 
-static RollupOptions MakeRollupOptions(const Options& options) {
-  RollupOptions rollup;
-  rollup.max_rows_per_level = options.max_rows_per_level();
-  if (options.has_sort_by()) {
-    switch (options.sort_by()) {
-      case Options::SORTBY_BOTH:
-        rollup.sort_by = SortBy::kBoth;
-        break;
-      case Options::SORTBY_VMSIZE:
-        rollup.sort_by = SortBy::kVMSize;
-        break;
-      case Options::SORTBY_FILESIZE:
-        rollup.sort_by = SortBy::kFileSize;
-        break;
-      default:
-        BLOATY_UNREACHABLE();
-    }
-  }
-  return rollup;
-}
-
-void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
+void Bloaty::ScanAndRollup(const AnalysisOptions& options,
+                           RollupOutput* output) {
   if (input_files_.empty()) {
     THROW("no filename specified");
   }
@@ -2174,7 +2144,6 @@ void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
   }
   ScanAndRollupFiles(input_filenames, &build_ids, &rollup);
 
-  RollupOptions rollup_options = MakeRollupOptions(options);
   if (!base_files_.empty()) {
     Rollup base;
     std::vector<std::string> base_filenames;
@@ -2183,9 +2152,9 @@ void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
     }
     ScanAndRollupFiles(base_filenames, &build_ids, &base);
     rollup.AddEntriesFrom(base);
-    rollup.CreateDiffModeRollupOutput(&base, rollup_options, output);
+    rollup.CreateDiffModeRollupOutput(&base, options.rollup, output);
   } else {
-    rollup.CreateRollupOutput(rollup_options, output);
+    rollup.CreateRollupOutput(options.rollup, output);
   }
 
   for (const auto& build_id : build_ids) {
@@ -2219,7 +2188,8 @@ void Bloaty::ScanAndRollup(const Options& options, RollupOutput* output) {
   }
 }
 
-void Bloaty::DisassembleFunction(string_view function, const Options& options,
+void Bloaty::DisassembleFunction(string_view function,
+                                 const AnalysisOptions& options,
                                  RollupOutput* output) {
   DisassemblyInfo info;
   for (const auto& file_info : input_files_) {
@@ -2388,7 +2358,7 @@ class ArgParser {
 };
 
 bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
-                    Options* options, OutputOptions* output_options) {
+                    AnalysisOptions* options, OutputOptions* output_options) {
   bool saw_separator = false;
   ArgParser args(argc, argv);
   string_view option;
@@ -2407,58 +2377,46 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
     } else if (args.TryParseFlag("--tsv")) {
       output_options->output_format = OutputFormat::kTSV;
     } else if (args.TryParseFlag("--raw-map")) {
-      options->set_dump_raw_map(true);
+      options->dump_raw_map = true;
     } else if (args.TryParseOption("-c", &option)) {
-      std::ifstream input_file(std::string(option), std::ios::in);
-      if (!input_file.is_open()) {
-        THROWF("couldn't open file $0", option);
-      }
-      google::protobuf::io::IstreamInputStream stream(&input_file);
-      if (!google::protobuf::TextFormat::Merge(&stream, options)) {
-        THROWF("error parsing configuration out of file $0", option);
-      }
-      // max_rows_per_level: 0 means "show all rows" (same as -n 0)
-      if (options->has_max_rows_per_level() &&
-          options->max_rows_per_level() == 0) {
-        options->set_max_rows_per_level(INT64_MAX);
-      }
+      MergeConfigFile(option, options);
     } else if (args.TryParseOption("-d", &option)) {
       std::vector<std::string> names = absl::StrSplit(option, ',');
       for (const auto& name : names) {
-        options->add_data_source(name);
+        options->data_sources.push_back(name);
       }
     } else if (args.TryParseOption("-C", &option) ||
                args.TryParseOption("--demangle", &option)) {
       if (option == "none") {
-        options->set_demangle(Options::DEMANGLE_NONE);
+        options->demangle = DemangleMode::kNone;
       } else if (option == "short") {
-        options->set_demangle(Options::DEMANGLE_SHORT);
+        options->demangle = DemangleMode::kShort;
       } else if (option == "full") {
-        options->set_demangle(Options::DEMANGLE_FULL);
+        options->demangle = DemangleMode::kFull;
       } else {
         THROWF("unknown value for --demangle: $0", option);
       }
     } else if (args.TryParseOption("--debug-file", &option)) {
-      options->add_debug_filename(std::string(option));
+      options->debug_filenames.push_back(std::string(option));
     } else if (args.TryParseOption("--dsym", &option)) {
-      options->add_dsym_path(std::string(option));
+      options->dsym_paths.push_back(std::string(option));
     } else if (args.TryParseUint64Option("--debug-fileoff", &uint64_option)) {
-      if (options->has_debug_fileoff()) {
+      if (options->trace.debug_fileoff.has_value()) {
         THROW("currently we only support a single debug fileoff");
       }
-      options->set_debug_fileoff(uint64_option);
+      options->trace.debug_fileoff = uint64_option;
     } else if (args.TryParseUint64Option("--debug-vmaddr", &uint64_option)) {
-      if (options->has_debug_vmaddr()) {
+      if (options->trace.debug_vmaddr.has_value()) {
         THROW("currently we only support a single debug vmaddr");
       }
-      options->set_debug_vmaddr(uint64_option);
+      options->trace.debug_vmaddr = uint64_option;
     } else if (args.TryParseOption("--disassemble", &option)) {
-      options->mutable_disassemble_function()->assign(std::string(option));
+      options->disassemble_function = std::string(option);
     } else if (args.TryParseIntegerOption("-n", &int_option)) {
       if (int_option == 0) {
-        options->set_max_rows_per_level(INT64_MAX);
+        options->rollup.max_rows_per_level = INT64_MAX;
       } else {
-        options->set_max_rows_per_level(int_option);
+        options->rollup.max_rows_per_level = int_option;
       }
     } else if (args.TryParseOption("--domain", &option)) {
       has_domain = true;
@@ -2473,28 +2431,28 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
       }
     } else if (args.TryParseOption("-s", &option)) {
       if (option == "vm") {
-        options->set_sort_by(Options::SORTBY_VMSIZE);
+        options->rollup.sort_by = SortBy::kVMSize;
       } else if (option == "file") {
-        options->set_sort_by(Options::SORTBY_FILESIZE);
+        options->rollup.sort_by = SortBy::kFileSize;
       } else if (option == "both") {
-        options->set_sort_by(Options::SORTBY_BOTH);
+        options->rollup.sort_by = SortBy::kBoth;
       } else {
         THROWF("unknown value for -s: $0", option);
       }
     } else if (args.TryParseOption("--source-filter", &option)) {
-      options->set_source_filter(std::string(option));
+      options->rollup.source_filter = std::string(option);
     } else if (args.TryParseOption("--source-map", &option)) {
-      options->add_source_map(std::string(option));
+      options->source_maps.push_back(std::string(option));
     } else if (args.TryParseFlag("-v")) {
-      options->set_verbose_level(1);
+      options->trace.verbose_level = 1;
     } else if (args.TryParseFlag("-vv")) {
-      options->set_verbose_level(2);
+      options->trace.verbose_level = 2;
     } else if (args.TryParseFlag("-vvv")) {
-      options->set_verbose_level(3);
+      options->trace.verbose_level = 3;
     } else if (args.TryParseFlag("-w")) {
       output_options->max_label_len = SIZE_MAX;
     } else if (args.TryParseFlag("--list-sources")) {
-      for (const auto& source : data_sources) {
+      for (const auto& source : BuiltInDataSources()) {
         fprintf(stderr, "%s %s\n", FixedWidthString(source.name, 15).c_str(),
                 source.description);
       }
@@ -2514,30 +2472,30 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
     } else {
       if (saw_separator) {
         output_options->showAllSizesCSV = true;
-        options->add_base_filename(std::string(args.ConsumeArg()));
+        options->base_filenames.push_back(std::string(args.ConsumeArg()));
       } else {
-        options->add_filename(std::string(args.ConsumeArg()));
+        options->filenames.push_back(std::string(args.ConsumeArg()));
       }
     }
   }
 
-  if (options->data_source_size() == 0 &&
-      !options->has_disassemble_function()) {
+  if (options->data_sources.empty() &&
+      !options->disassemble_function.has_value()) {
     // Default when no sources are specified.
-    options->add_data_source("sections");
+    options->data_sources.push_back("sections");
   }
 
-  if (has_domain && !options->has_sort_by()) {
+  if (has_domain && !options->rollup.sort_by.has_value()) {
     // Default to sorting by what we are showing.
     switch (output_options->show) {
       case ShowDomain::kShowFile:
-        options->set_sort_by(Options::SORTBY_FILESIZE);
+        options->rollup.sort_by = SortBy::kFileSize;
         break;
       case ShowDomain::kShowVM:
-        options->set_sort_by(Options::SORTBY_VMSIZE);
+        options->rollup.sort_by = SortBy::kVMSize;
         break;
       case ShowDomain::kShowBoth:
-        options->set_sort_by(Options::SORTBY_BOTH);
+        options->rollup.sort_by = SortBy::kBoth;
         break;
     }
   }
@@ -2545,8 +2503,9 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
   return true;
 }
 
-bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
-                  OutputOptions* output_options, std::string* error) {
+bool ParseOptions(bool skip_unknown, int* argc, char** argv[],
+                  AnalysisOptions* options, OutputOptions* output_options,
+                  std::string* error) {
   error->clear();
   try {
     return DoParseOptions(skip_unknown, argc, argv, options, output_options);
@@ -2556,63 +2515,65 @@ bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
   }
 }
 
-void BloatyDoMain(const Options& options, const InputFileFactory& file_factory,
+void BloatyDoMain(const AnalysisOptions& options,
+                  const InputFileFactory& file_factory,
                   const OutputOptions& output_options, RollupOutput* output) {
   bloaty::Bloaty bloaty(file_factory, options, output_options.show);
 
-  if (options.filename_size() == 0) {
+  if (options.filenames.empty()) {
     THROW("must specify at least one file");
   }
 
-  if (options.max_rows_per_level() < 1) {
+  if (options.rollup.max_rows_per_level < 1) {
     THROW("max_rows_per_level must be at least 1");
   }
 
-  verbose_level = options.verbose_level();
+  verbose_level = options.trace.verbose_level;
 
-  for (auto& filename : options.filename()) {
+  for (const auto& filename : options.filenames) {
     bloaty.AddFilename(filename, false);
   }
 
-  for (auto& base_filename : options.base_filename()) {
+  for (const auto& base_filename : options.base_filenames) {
     bloaty.AddFilename(base_filename, true);
   }
 
-  for (auto& debug_filename : options.debug_filename()) {
+  for (const auto& debug_filename : options.debug_filenames) {
     bloaty.AddDebugFilename(debug_filename);
   }
 
-  for (const auto& dsym_path : options.dsym_path()) {
+  for (const auto& dsym_path : options.dsym_paths) {
     bloaty.AddDsymFilename(options, dsym_path);
   }
 
-  for (auto& sourcemap : options.source_map()) {
+  for (const auto& sourcemap : options.source_maps) {
     bloaty.AddSourceMapFilename(sourcemap);
   }
 
-  for (const auto& custom_data_source : options.custom_data_source()) {
+  for (const auto& custom_data_source : options.custom_data_sources) {
     bloaty.DefineCustomDataSource(custom_data_source);
   }
 
-  for (const auto& data_source : options.data_source()) {
+  for (const auto& data_source : options.data_sources) {
     bloaty.AddDataSource(data_source);
   }
 
-  if (options.has_source_filter()) {
-    ReImpl re(options.source_filter());
+  if (options.rollup.source_filter.has_value()) {
+    ReImpl re(*options.rollup.source_filter);
     if (!re.ok()) {
       THROW("invalid regex for source_filter");
     }
   }
 
-  if (options.data_source_size() > 0) {
+  if (!options.data_sources.empty()) {
     bloaty.ScanAndRollup(options, output);
-  } else if (options.has_disassemble_function()) {
-    bloaty.DisassembleFunction(options.disassemble_function(), options, output);
+  } else if (options.disassemble_function.has_value()) {
+    bloaty.DisassembleFunction(*options.disassemble_function, options, output);
   }
 }
 
-bool BloatyMain(const Options& options, const InputFileFactory& file_factory,
+bool BloatyMain(const AnalysisOptions& options,
+                const InputFileFactory& file_factory,
                 const OutputOptions& output_options, RollupOutput* output,
                 std::string* error) {
   try {

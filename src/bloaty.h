@@ -36,7 +36,6 @@
 #include <vector>
 
 #include "absl/strings/strip.h"
-#include "bloaty.pb.h"
 #include "capstone/capstone.h"
 #include "options.h"
 #include "range_map.h"
@@ -53,28 +52,8 @@ struct File;
 extern int verbose_level;
 
 class NameMunger;
-class Options;
 struct DualMap;
 struct DisassemblyInfo;
-
-enum class DataSource {
-  kArchiveMembers,
-  kCompileUnits,
-  kInlines,
-  kInputFiles,
-  kRawRanges,
-  kSections,
-  kSegments,
-  kArchs,
-
-  // We always set this to one of the concrete symbol types below before
-  // setting it on a sink.
-  kSymbols,
-
-  kRawSymbols,
-  kFullSymbols,
-  kShortSymbols
-};
 
 class InputFile {
  public:
@@ -445,25 +424,6 @@ struct RollupRow {
   }
 };
 
-enum class OutputFormat {
-  kPrettyPrint,
-  kCSV,
-  kTSV,
-};
-
-enum class ShowDomain {
-  kShowFile,
-  kShowVM,
-  kShowBoth,
-};
-
-struct OutputOptions {
-  OutputFormat output_format = OutputFormat::kPrettyPrint;
-  size_t max_label_len = 80;
-  ShowDomain show = ShowDomain::kShowBoth;
-  bool showAllSizesCSV = false;
-};
-
 struct RollupOutput {
  public:
   RollupOutput() : toplevel_row_("TOTAL") {}
@@ -511,9 +471,11 @@ struct RollupOutput {
                       bool tabs, bool csvDiff) const;
 };
 
-bool ParseOptions(bool skip_unknown, int* argc, char** argv[], Options* options,
-                  OutputOptions* output_options, std::string* error);
-bool BloatyMain(const Options& options, const InputFileFactory& file_factory,
+bool ParseOptions(bool skip_unknown, int* argc, char** argv[],
+                  AnalysisOptions* options, OutputOptions* output_options,
+                  std::string* error);
+bool BloatyMain(const AnalysisOptions& options,
+                const InputFileFactory& file_factory,
                 const OutputOptions& output_options, RollupOutput* output,
                 std::string* error);
 

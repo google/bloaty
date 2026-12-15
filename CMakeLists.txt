@@ -459,6 +459,8 @@ configure_file(
 add_library(libbloaty STATIC
     src/bloaty.cc
     src/bloaty.h
+    src/config_proto.cc
+    src/config_proto.h
     src/disassemble.cc
     src/dwarf/attr.h
     src/dwarf/attr.cc

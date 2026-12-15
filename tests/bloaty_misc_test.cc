@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "config_proto.h"
 #include "dwarf/debug_info.h"
 #include "dwarf/line_info.h"
 #include "dwarf_constants.h"
@@ -247,7 +249,7 @@ TEST(ParseOptionsTest, VersionDoesNotExit) {
   StrArr str_arr(args);
   int argc = static_cast<int>(args.size());
   char** argv = str_arr.get();
-  bloaty::Options options;
+  bloaty::AnalysisOptions options;
   bloaty::OutputOptions output_options;
   std::string error = "stale error";
 
@@ -272,7 +274,7 @@ TEST(ParseOptionsTest, DomainDoesNotLeakAcrossCalls) {
     StrArr str_arr(args);
     int argc = static_cast<int>(args.size());
     char** argv = str_arr.get();
-    bloaty::Options options;
+    bloaty::AnalysisOptions options;
     bloaty::OutputOptions output_options;
     std::string error;
 
@@ -693,9 +695,9 @@ TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
 
   // Auto-load probe (TryAutoLoadDsym) silently ignores an unprobable path.
   {
-    bloaty::Options options;
-    options.add_filename(long_name);
-    options.add_data_source("segments");
+    bloaty::AnalysisOptions options;
+    options.filenames.push_back(long_name);
+    options.data_sources.push_back("segments");
     bloaty::OutputOptions output_options;
     bloaty::RollupOutput output;
     std::string error;
@@ -706,10 +708,10 @@ TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
 
   // Explicit --dsym with an unprobable bundle path returns a normal error.
   {
-    bloaty::Options options;
-    options.add_filename("short");
-    options.add_dsym_path(long_name);
-    options.add_data_source("segments");
+    bloaty::AnalysisOptions options;
+    options.filenames.push_back("short");
+    options.dsym_paths.push_back(long_name);
+    options.data_sources.push_back("segments");
     bloaty::OutputOptions output_options;
     bloaty::RollupOutput output;
     std::string error;
@@ -720,10 +722,10 @@ TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
 
   // Explicit --dsym bundle directory skips an unprobable internal binary path.
   {
-    bloaty::Options options;
-    options.add_filename(long_name);
-    options.add_dsym_path(".");
-    options.add_data_source("segments");
+    bloaty::AnalysisOptions options;
+    options.filenames.push_back(long_name);
+    options.dsym_paths.push_back(".");
+    options.data_sources.push_back("segments");
     bloaty::OutputOptions output_options;
     bloaty::RollupOutput output;
     std::string error;
@@ -731,4 +733,189 @@ TEST(DsymProbeTest, LongPathDoesNotThrowFilesystemError) {
         bloaty::BloatyMain(options, factory, output_options, &output, &error))
         << error;
   }
+}
+
+TEST(ConfigProtoTest, RepeatedFieldsAppendInOrder) {
+  bloaty::AnalysisOptions options;
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
+    filename: "a.bin"
+    base_filename: "base_a.bin"
+    debug_filename: "a.debug"
+    source_map: "id1=a.map"
+    dsym_path: "a.dSYM"
+    data_source: "segments"
+    custom_data_source {
+      name: "c1"
+      base_data_source: "sections"
+      rewrite { pattern: "^\\.text" replacement: "code" }
+      rewrite { pattern: "^\\.data" replacement: "data" }
+    }
+  )",
+                                      &options));
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
+    filename: "b.bin"
+    base_filename: "base_b.bin"
+    debug_filename: "b.debug"
+    source_map: "id2=b.map"
+    dsym_path: "b.dSYM"
+    data_source: "c1"
+    custom_data_source {
+      name: "c2"
+      base_data_source: "shortsymbols"
+      rewrite { pattern: "^foo::" replacement: "foo" }
+    }
+  )",
+                                      &options));
+
+  EXPECT_EQ(options.filenames, (std::vector<std::string>{"a.bin", "b.bin"}));
+  EXPECT_EQ(options.base_filenames,
+            (std::vector<std::string>{"base_a.bin", "base_b.bin"}));
+  EXPECT_EQ(options.debug_filenames,
+            (std::vector<std::string>{"a.debug", "b.debug"}));
+  EXPECT_EQ(options.source_maps,
+            (std::vector<std::string>{"id1=a.map", "id2=b.map"}));
+  EXPECT_EQ(options.dsym_paths, (std::vector<std::string>{"a.dSYM", "b.dSYM"}));
+  EXPECT_EQ(options.data_sources, (std::vector<std::string>{"segments", "c1"}));
+  ASSERT_EQ(options.custom_data_sources.size(), 2u);
+  EXPECT_EQ(options.custom_data_sources[0].name, "c1");
+  EXPECT_EQ(options.custom_data_sources[0].base_data_source, "sections");
+  ASSERT_EQ(options.custom_data_sources[0].rewrites.size(), 2u);
+  EXPECT_EQ(options.custom_data_sources[0].rewrites[0].pattern, "^\\.text");
+  EXPECT_EQ(options.custom_data_sources[0].rewrites[0].replacement, "code");
+  EXPECT_EQ(options.custom_data_sources[0].rewrites[1].pattern, "^\\.data");
+  EXPECT_EQ(options.custom_data_sources[0].rewrites[1].replacement, "data");
+  EXPECT_EQ(options.custom_data_sources[1].name, "c2");
+  EXPECT_EQ(options.custom_data_sources[1].base_data_source, "shortsymbols");
+  ASSERT_EQ(options.custom_data_sources[1].rewrites.size(), 1u);
+  EXPECT_EQ(options.custom_data_sources[1].rewrites[0].pattern, "^foo::");
+  EXPECT_EQ(options.custom_data_sources[1].rewrites[0].replacement, "foo");
+}
+
+TEST(ConfigProtoTest, OmittedSingularFieldsPreservePriorValues) {
+  bloaty::AnalysisOptions options;
+  options.rollup.max_rows_per_level = 5;
+  options.rollup.sort_by = bloaty::SortBy::kVMSize;
+  options.rollup.source_filter = "foo";
+  options.demangle = bloaty::DemangleMode::kFull;
+  options.disassemble_function = "bar";
+  options.dump_raw_map = true;
+  options.trace.verbose_level = 2;
+  options.trace.debug_vmaddr = 0x1000;
+  options.trace.debug_fileoff = 0x200;
+
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(filename: "a.bin")", &options));
+
+  EXPECT_EQ(options.rollup.max_rows_per_level, 5);
+  EXPECT_EQ(options.rollup.sort_by, bloaty::SortBy::kVMSize);
+  EXPECT_EQ(options.rollup.source_filter, "foo");
+  EXPECT_EQ(options.demangle, bloaty::DemangleMode::kFull);
+  EXPECT_EQ(options.disassemble_function, "bar");
+  EXPECT_TRUE(options.dump_raw_map);
+  EXPECT_EQ(options.trace.verbose_level, 2);
+  EXPECT_EQ(options.trace.debug_vmaddr, 0x1000ULL);
+  EXPECT_EQ(options.trace.debug_fileoff, 0x200ULL);
+}
+
+TEST(ConfigProtoTest, ExplicitDefaultsOverwriteAndEngageOptional) {
+  bloaty::AnalysisOptions options;
+  options.rollup.max_rows_per_level = 5;
+  options.rollup.sort_by = bloaty::SortBy::kVMSize;
+  options.demangle = bloaty::DemangleMode::kNone;
+  options.dump_raw_map = true;
+  options.trace.verbose_level = 3;
+
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
+    sort_by: SORTBY_BOTH
+    dump_raw_map: false
+    max_rows_per_level: 20
+    demangle: DEMANGLE_SHORT
+    verbose_level: 0
+  )",
+                                      &options));
+
+  ASSERT_TRUE(options.rollup.sort_by.has_value());
+  EXPECT_EQ(*options.rollup.sort_by, bloaty::SortBy::kBoth);
+  EXPECT_FALSE(options.dump_raw_map);
+  EXPECT_EQ(options.rollup.max_rows_per_level, 20);
+  EXPECT_EQ(options.demangle, bloaty::DemangleMode::kShort);
+  EXPECT_EQ(options.trace.verbose_level, 0);
+
+  // Explicit sort_by: SORTBY_BOTH must prevent --domain=vm from overriding it.
+  std::vector<std::string> args = {"bloaty", "--domain=vm", "a.bin"};
+  StrArr str_arr(args);
+  int argc = static_cast<int>(args.size());
+  char** argv = str_arr.get();
+  bloaty::OutputOptions output_options;
+  std::string error;
+  ASSERT_TRUE(bloaty::ParseOptions(false, &argc, &argv, &options,
+                                   &output_options, &error))
+      << error;
+  EXPECT_EQ(output_options.show, bloaty::ShowDomain::kShowVM);
+  EXPECT_EQ(options.rollup.sort_by, bloaty::SortBy::kBoth);
+}
+
+TEST(ConfigProtoTest, MaxRowsZeroAndNegative) {
+  bloaty::AnalysisOptions options;
+  ASSERT_TRUE(bloaty::MergeConfigText("max_rows_per_level: 0", &options));
+  EXPECT_EQ(options.rollup.max_rows_per_level,
+            std::numeric_limits<int64_t>::max());
+
+  ASSERT_TRUE(bloaty::MergeConfigText("max_rows_per_level: -7", &options));
+  EXPECT_EQ(options.rollup.max_rows_per_level, -7);
+}
+
+TEST(ConfigProtoTest, DuplicateSingularFieldUsesLastValue) {
+  bloaty::AnalysisOptions options;
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
+    max_rows_per_level: 10
+    max_rows_per_level: 42
+    sort_by: SORTBY_VMSIZE
+    sort_by: SORTBY_FILESIZE
+    demangle: DEMANGLE_FULL
+    demangle: DEMANGLE_NONE
+    debug_vmaddr: 0x100
+    debug_vmaddr: 0x200
+    debug_fileoff: 0x10
+    debug_fileoff: 0x20
+  )",
+                                      &options));
+
+  EXPECT_EQ(options.rollup.max_rows_per_level, 42);
+  EXPECT_EQ(options.rollup.sort_by, bloaty::SortBy::kFileSize);
+  EXPECT_EQ(options.demangle, bloaty::DemangleMode::kNone);
+  EXPECT_EQ(options.trace.debug_vmaddr, 0x200ULL);
+  EXPECT_EQ(options.trace.debug_fileoff, 0x20ULL);
+}
+
+TEST(ConfigProtoTest, ExplicitEmptyStringsEngageOptionals) {
+  bloaty::AnalysisOptions options;
+  ASSERT_TRUE(bloaty::MergeConfigText(R"(
+    source_filter: ""
+    disassemble_function: ""
+  )",
+                                      &options));
+
+  ASSERT_TRUE(options.rollup.source_filter.has_value());
+  EXPECT_TRUE(options.rollup.source_filter->empty());
+  ASSERT_TRUE(options.disassemble_function.has_value());
+  EXPECT_TRUE(options.disassemble_function->empty());
+}
+
+TEST(ConfigProtoTest, InvalidSyntaxLeavesOptionsUnchanged) {
+  bloaty::AnalysisOptions options;
+  options.filenames.push_back("keep.bin");
+  options.rollup.max_rows_per_level = 12;
+  options.dump_raw_map = false;
+
+  EXPECT_FALSE(bloaty::MergeConfigText(R"(
+    filename: "discard.bin"
+    max_rows_per_level: 99
+    dump_raw_map: true
+    not_a_real_field: 123
+  )",
+                                       &options));
+
+  EXPECT_EQ(options.filenames, (std::vector<std::string>{"keep.bin"}));
+  EXPECT_EQ(options.rollup.max_rows_per_level, 12);
+  EXPECT_FALSE(options.dump_raw_map);
 }
