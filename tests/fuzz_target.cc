@@ -15,7 +15,6 @@
 #include <string_view>
 
 #include "bloaty.h"
-#include "bloaty.pb.h"
 #include "strarr.h"
 
 using std::string_view;
@@ -51,10 +50,10 @@ class StringPieceInputFileFactory : public InputFileFactory {
 void RunBloaty(const InputFileFactory& factory,
                const std::string& data_source) {
   bloaty::RollupOutput output;
-  bloaty::Options options;
+  bloaty::AnalysisOptions options;
   std::string error;
-  options.add_data_source(data_source);
-  options.add_filename("dummy_filename");
+  options.data_sources.push_back(data_source);
+  options.filenames.push_back("dummy_filename");
   bloaty::BloatyMain(options, factory, bloaty::OutputOptions(), &output,
                      &error);
 }

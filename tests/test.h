@@ -15,6 +15,7 @@
 #ifndef BLOATY_TESTS_TEST_H_
 #define BLOATY_TESTS_TEST_H_
 
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -23,15 +24,18 @@
 #include <vector>
 
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bloaty.h"
-#include "bloaty.pb.h"
-#include "google/protobuf/text_format.h"
 #include "gtest/gtest.h"
 #include "strarr.h"
 
 #if defined(_MSC_VER)
 #define PATH_MAX 4096
+#else
+#include <unistd.h>
+
+#include <climits>
 #endif
 
 inline bool GetFileSize(const std::string& filename, uint64_t* size) {
@@ -56,10 +60,9 @@ inline std::string GetTestDirectory() {
   return path.substr(pos + 1);
 }
 
-inline std::string DebugString(const google::protobuf::Message& message) {
-  std::string ret;
-  google::protobuf::TextFormat::PrintToString(message, &ret);
-  return ret;
+inline std::string DebugString(const bloaty::AnalysisOptions& options) {
+  return "filenames=[" + absl::StrJoin(options.filenames, ", ") +
+         "] data_sources=[" + absl::StrJoin(options.data_sources, ", ") + "]";
 }
 
 #define NONE_STRING "[None]"
@@ -136,17 +139,17 @@ class BloatyTest : public ::testing::Test {
     }
   }
 
-  void CheckConsistency(const bloaty::Options& options) {
-    ASSERT_EQ(options.base_filename_size() > 0, output_->diff_mode());
+  void CheckConsistency(const bloaty::AnalysisOptions& options) {
+    ASSERT_EQ(!options.base_filenames.empty(), output_->diff_mode());
 
     if (!output_->diff_mode()) {
       size_t total_input_size = 0;
-      for (const auto& filename : options.filename()) {
+      for (const auto& filename : options.filenames) {
         uint64_t size;
         ASSERT_TRUE(GetFileSize(filename, &size));
         total_input_size += size;
       }
-      if (!options.has_source_filter()) {
+      if (!options.rollup.source_filter.has_value()) {
         ASSERT_EQ(top_row_->filtered_size.file, 0);
         ASSERT_EQ(top_row_->filtered_size.vm, 0);
       }
@@ -168,7 +171,7 @@ class BloatyTest : public ::testing::Test {
     return ret;
   }
 
-  bool TryRunBloatyWithOptions(const bloaty::Options& options,
+  bool TryRunBloatyWithOptions(const bloaty::AnalysisOptions& options,
                                const bloaty::OutputOptions& output_options) {
     output_.reset(new bloaty::RollupOutput);
     top_row_ = &output_->toplevel_row();
@@ -186,7 +189,7 @@ class BloatyTest : public ::testing::Test {
   }
 
   bool TryRunBloaty(const std::vector<std::string>& strings) {
-    bloaty::Options options;
+    bloaty::AnalysisOptions options;
     bloaty::OutputOptions output_options;
     std::string error;
     StrArr str_arr(strings);
@@ -207,7 +210,7 @@ class BloatyTest : public ::testing::Test {
     ASSERT_TRUE(TryRunBloaty(strings));
   }
 
-  void RunBloatyWithOptions(const bloaty::Options& options,
+  void RunBloatyWithOptions(const bloaty::AnalysisOptions& options,
                             const bloaty::OutputOptions& output_options) {
     std::cerr << "Running bloaty, options: " << DebugString(options) << "\n";
     ASSERT_TRUE(TryRunBloatyWithOptions(options, output_options));
