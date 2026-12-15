@@ -937,3 +937,40 @@ TEST(InputFileFactoryTest, TryOpenFile) {
   EXPECT_EQ(file, nullptr);
   EXPECT_FALSE(error.empty());
 }
+
+TEST(InputFileFactoryTest, RangeSinkRoutesDwoOpens) {
+  MemoryInputFile input("main");
+  bloaty::TraceOptions trace;
+  bloaty::RangeSink no_factory(&input, trace, bloaty::DataSource::kCompileUnits,
+                               nullptr);
+  EXPECT_EQ(no_factory.file_factory(), nullptr);
+
+  MapFileFactory factory;
+  bloaty::RangeSink with_factory(
+      &input, trace, bloaty::DataSource::kCompileUnits, nullptr, &factory);
+  EXPECT_EQ(with_factory.file_factory(), &factory);
+
+  // Abbrev 1: DW_TAG_compile_unit (no children), DW_AT_GNU_dwo_name (string).
+  const std::string abbrev("\x01\x11\x00\xb0\x42\x08\x00\x00\x00", 9);
+  std::string info_body("\x04\x00\x00\x00\x00\x00\x08\x01", 8);
+  info_body.append("missing.dwo\0", 12);
+  std::string info;
+  AppendLE32(&info, static_cast<uint32_t>(info_body.size()));
+  info.append(info_body);
+  bloaty::dwarf::File dwarf{};
+  dwarf.debug_abbrev = abbrev;
+  dwarf.debug_info = info;
+  dwarf.file = &input;
+  dwarf.endian = bloaty::Endian::kLittle;
+
+  bloaty::DualMap symbol_map;
+  testing::internal::CaptureStderr();
+  bloaty::ReadDWARFCompileUnits(dwarf, symbol_map, &no_factory);
+  EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
+
+  testing::internal::CaptureStderr();
+  bloaty::ReadDWARFCompileUnits(dwarf, symbol_map, &with_factory);
+  EXPECT_NE(testing::internal::GetCapturedStderr().find("missing.dwo"),
+            std::string::npos);
+  EXPECT_EQ(factory.opened, (std::vector<std::string>{"missing.dwo"}));
+}

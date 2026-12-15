@@ -1130,11 +1130,13 @@ std::unique_ptr<InputFile> InputFileFactory::OpenFile(
 // RangeSink ///////////////////////////////////////////////////////////////////
 
 RangeSink::RangeSink(const InputFile* file, const TraceOptions& options,
-                     DataSource data_source, const DualMap* translator)
+                     DataSource data_source, const DualMap* translator,
+                     const InputFileFactory* file_factory)
     : file_(file),
       options_(options),
       data_source_(data_source),
-      translator_(translator) {}
+      translator_(translator),
+      file_factory_(file_factory) {}
 
 RangeSink::~RangeSink() {}
 
@@ -1986,9 +1988,9 @@ void Bloaty::ScanAndRollupFile(const std::string& filename, Rollup* rollup,
   sink_ptrs.push_back(sinks.back().get());
 
   for (auto source : sources_) {
-    sinks.push_back(
-        std::make_unique<RangeSink>(&file->file_data(), options_.trace,
-                                    source->effective_source, maps.base_map()));
+    sinks.push_back(std::make_unique<RangeSink>(
+        &file->file_data(), options_.trace, source->effective_source,
+        maps.base_map(), &file_factory_));
     sinks.back()->AddOutput(maps.AppendMap(), source->munger.get());
     // We handle the kInputFiles data source internally, without handing it off
     // to the file format implementation.  This seems slightly simpler, since
