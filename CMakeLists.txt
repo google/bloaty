@@ -65,7 +65,7 @@ if(UNIX OR MINGW)
     if(BLOATY_PREFER_SYSTEM_CAPSTONE)
       pkg_search_module(CAPSTONE IMPORTED_TARGET capstone)
     endif()
-    if(BLOATY_PREFER_SYSTEM_PROTOBUF)
+    if(NOT BLOATY_LIB_FUZZING_ENGINE AND BLOATY_PREFER_SYSTEM_PROTOBUF)
       pkg_search_module(PROTOBUF IMPORTED_TARGET protobuf)
     endif()
   endif()
@@ -83,7 +83,9 @@ if(CAPSTONE_FOUND)
 else()
   message(STATUS "System capstone not found, using bundled version")
 endif()
-if(PROTOBUF_FOUND)
+if(BLOATY_LIB_FUZZING_ENGINE)
+  message(STATUS "Fuzzing build enabled, skipping protobuf")
+elseif(PROTOBUF_FOUND)
   message(STATUS "System protobuf found, using")
 else()
   message(STATUS "System protobuf not found, using bundled version")
@@ -224,7 +226,9 @@ else()
   set(BLOATY_ZLIB_TARGET zlibstatic)
 endif()
 
-if(PROTOBUF_FOUND)
+if(BLOATY_LIB_FUZZING_ENGINE)
+  # Fuzz target only links libbloaty and does not use protobuf or protoc.
+elseif(PROTOBUF_FOUND)
   set(BLOATY_PROTOBUF_TARGET PkgConfig::PROTOBUF)
   if(BLOATY_PROTOC_EXECUTABLE)
     if(NOT EXISTS "${BLOATY_PROTOC_EXECUTABLE}")
@@ -419,36 +423,38 @@ else()
 endif()
 set_property(TARGET bloaty_demangle PROPERTY FOLDER "third_party")
 
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/src")
-add_custom_command(
-  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
-         "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
-  MAIN_DEPENDENCY "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
-  DEPENDS "${_bloaty_protoc_dep}"
-  COMMAND "${_bloaty_protoc_cmd}"
-          "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
-          "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src"
-          "-I${CMAKE_CURRENT_SOURCE_DIR}/src"
-  VERBATIM
-)
+if(NOT BLOATY_LIB_FUZZING_ENGINE)
+  file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/src")
+  add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
+           "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
+    MAIN_DEPENDENCY "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
+    DEPENDS "${_bloaty_protoc_dep}"
+    COMMAND "${_bloaty_protoc_cmd}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty.proto"
+            "--cpp_out=${CMAKE_CURRENT_BINARY_DIR}/src"
+            "-I${CMAKE_CURRENT_SOURCE_DIR}/src"
+    VERBATIM
+  )
 
-add_library(bloaty_proto STATIC
-  "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
-  "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
-)
-target_include_directories(bloaty_proto PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/src")
-target_link_libraries(bloaty_proto PUBLIC
-  ${BLOATY_PROTOBUF_TARGET}
-  # Referenced by ABSL_DCHECK inlined from generated bloaty.pb.h when
-  # building against system protobuf via pkg-config without -DNDEBUG.
-  absl::log_internal_message
-  absl::log_internal_check_op
-)
-if(NOT PROTOBUF_FOUND AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
-  set_target_properties(libprotobuf PROPERTIES SYSTEM ON)
+  add_library(bloaty_proto STATIC EXCLUDE_FROM_ALL
+    "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.cc"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/bloaty.pb.h"
+  )
+  target_include_directories(bloaty_proto PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/src")
+  target_link_libraries(bloaty_proto PUBLIC
+    ${BLOATY_PROTOBUF_TARGET}
+    # Referenced by ABSL_DCHECK inlined from generated bloaty.pb.h when
+    # building against system protobuf via pkg-config without -DNDEBUG.
+    absl::log_internal_message
+    absl::log_internal_check_op
+  )
+  if(NOT PROTOBUF_FOUND AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+    set_target_properties(libprotobuf PROPERTIES SYSTEM ON)
+  endif()
+  bloaty_apply_flags(bloaty_proto)
+  set_property(TARGET bloaty_proto PROPERTY FOLDER "bloaty")
 endif()
-bloaty_apply_flags(bloaty_proto)
-set_property(TARGET bloaty_proto PROPERTY FOLDER "bloaty")
 
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/src/bloaty_package.bloaty"
@@ -459,10 +465,6 @@ configure_file(
 add_library(libbloaty STATIC
     src/bloaty.cc
     src/bloaty.h
-    src/cli.cc
-    src/cli.h
-    src/config_proto.cc
-    src/config_proto.h
     src/disassemble.cc
     src/dwarf/attr.h
     src/dwarf/attr.cc
@@ -499,7 +501,6 @@ if(BLOATY_ENABLE_RE2)
 endif()
 target_link_libraries(libbloaty
   PUBLIC
-    bloaty_proto
     ${BLOATY_CAPSTONE_TARGET}
     absl::config
     absl::core_headers
@@ -524,8 +525,24 @@ if(BLOATY_LIB_FUZZING_ENGINE)
   target_link_libraries(fuzz_target PRIVATE libbloaty ${BLOATY_LIB_FUZZING_ENGINE})
   bloaty_apply_flags(fuzz_target)
 else()
+  add_library(bloaty_cli STATIC EXCLUDE_FROM_ALL
+    src/cli.h
+    src/cli.cc
+    src/config_proto.h
+    src/config_proto.cc
+  )
+  target_link_libraries(bloaty_cli
+    PUBLIC
+      libbloaty
+    PRIVATE
+      bloaty_proto
+      absl::strings
+  )
+  bloaty_apply_flags(bloaty_cli)
+  set_property(TARGET bloaty_cli PROPERTY FOLDER "bloaty")
+
   add_executable(bloaty src/main.cc)
-  target_link_libraries(bloaty PRIVATE libbloaty)
+  target_link_libraries(bloaty PRIVATE bloaty_cli)
   bloaty_apply_flags(bloaty)
 
   set_property(TARGET bloaty PROPERTY FOLDER "bloaty")
@@ -581,7 +598,7 @@ else()
 
     foreach(target ${TEST_TARGETS})
       add_executable(${target} tests/${target}.cc)
-      target_link_libraries(${target} PRIVATE libbloaty gtest_main)
+      target_link_libraries(${target} PRIVATE bloaty_cli gtest_main)
       bloaty_apply_flags(${target})
       set_property(TARGET ${target} PROPERTY FOLDER "tests")
     endforeach()
