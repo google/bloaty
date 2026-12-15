@@ -15,8 +15,10 @@
 #ifndef BLOATY_UTIL_H_
 #define BLOATY_UTIL_H_
 
+#include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -243,6 +245,8 @@ inline void SkipBytes(uint64_t bytes, std::string_view* data) {
 }
 
 void SkipWhitespace(std::string_view* data);
+
+std::string FixedWidthString(const std::string& input, size_t size);
 
 }  // namespace bloaty
 
