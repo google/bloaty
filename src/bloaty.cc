@@ -1428,11 +1428,14 @@ uint64_t RangeSink::TranslateFileToVM(const char* ptr) {
 std::string_view RangeSink::TranslateVMToFile(uint64_t address) {
   assert(translator_);
   uint64_t translated;
-  if (!translator_->vm_map.Translate(address, &translated) ||
+  uint64_t size;
+  if (!translator_->vm_map.Translate(address, &translated, &size) ||
       translated > file_->data().size()) {
     THROWF("Can't translate VM pointer ($0) to file", address);
   }
-  return file_->data().substr(translated);
+  uint64_t available = file_->data().size() - translated;
+  return file_->data().substr(static_cast<size_t>(translated),
+                              static_cast<size_t>(std::min(size, available)));
 }
 
 std::string_view ZlibDecompress(

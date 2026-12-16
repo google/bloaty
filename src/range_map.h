@@ -91,8 +91,10 @@ class RangeMap {
   uint64_t GetMaxAddress() const;
 
   // Translates |addr| into the other domain, returning |true| if this was
-  // successful.
-  bool Translate(uint64_t addr, uint64_t* translated) const;
+  // successful.  When |size| is provided, sets it to the remaining translated
+  // bytes in the containing range starting at |addr|.
+  bool Translate(uint64_t addr, uint64_t* translated,
+                 uint64_t* size = nullptr) const;
 
   // Looks for a range within this map that contains |addr|.  If found, returns
   // true and sets |label| to the corresponding label, and |offset| to the
