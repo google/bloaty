@@ -21,7 +21,9 @@ third_party {
       "config shims live in config/llvm/Config/. Local patches in patches/ "
       "add missing standard library includes (<cstddef>, <iterator>, "
       "<utility>) in Casting.h, STLForwardCompat.h, and STLFunctionalExtras.h "
-      "for Clang -fmodules builds."
+      "for Clang -fmodules builds, and cap OutputBuffer capacity at 4 MiB in "
+      "Utility.h (freeing the buffer and throwing std::bad_alloc on limit or "
+      "realloc failure instead of calling std::abort())."
 }
 
 third_party {

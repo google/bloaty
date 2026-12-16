@@ -38,6 +38,7 @@ typedef size_t z_size_t;
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <span>
 #include <sstream>
 #include <string>
@@ -149,7 +150,7 @@ static std::string CSVEscape(string_view str) {
   }
 }
 
-std::string ItaniumDemangle(string_view symbol, DataSource source) {
+static std::string ItaniumDemangleImpl(string_view symbol, DataSource source) {
   if (source != DataSource::kShortSymbols &&
       source != DataSource::kFullSymbols) {
     // No demangling.
@@ -211,6 +212,14 @@ std::string ItaniumDemangle(string_view symbol, DataSource source) {
   } else {
     printf("Unexpected source: %d\n", (int)source);
     BLOATY_UNREACHABLE();
+  }
+}
+
+std::string ItaniumDemangle(string_view symbol, DataSource source) {
+  try {
+    return ItaniumDemangleImpl(symbol, source);
+  } catch (const std::bad_alloc&) {
+    return std::string(symbol);
   }
 }
 

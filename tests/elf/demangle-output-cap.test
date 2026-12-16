@@ -1,0 +1,29 @@
+# Test that demangled symbols exceeding OutputBuffer's 4 MiB cap fall back to
+# the raw symbol name instead of growing unboundedly.
+#
+# RUN: %yaml2obj %s -o %t.obj
+# RUN: %bloaty %t.obj -d fullsymbols | %FileCheck %s
+# RUN: %bloaty %t.obj -d shortsymbols | %FileCheck %s
+#
+# CHECK: ?f@@YAXV?$A@
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign:    0x10
+    Content:         '90909090909090909090909090909090'
+Symbols:
+  # Nested MSVC template backreferences expanding past 4 MiB (~6^7 copies).
+  - Name:            '?f@@YAXV?$A@V?$B@V?$C@V?$D@V?$E@V?$F@V?$G@VZZZZZZZZ@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@V1@V1@V1@V1@V1@V1@@@@Z'
+    Type:            STT_FUNC
+    Section:         .text
+    Value:           0x0
+    Size:            0x10
+...

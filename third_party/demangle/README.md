@@ -34,6 +34,10 @@ All local modifications to upstream files are tracked as unified patches in
   for `std::nullptr_t` under Clang `-fmodules`.
 - **`llvm_include_llvm_Support_Casting.h.patch`**: Adds `#include <cstddef>` and
   `#include <utility>` for `std::nullptr_t` and `std::move` under Clang `-fmodules`.
+- **`llvm_include_llvm_Demangle_Utility.h.patch`**: Caps `OutputBuffer` at
+  `kMaxCapacity` (4 MiB, matching Swift's `MaxIdentifierLength`) and frees the
+  buffer before throwing `std::bad_alloc` on limit or `std::realloc` failure
+  instead of calling `std::abort()`.
 - **`swift_include_swift_Basic_Unreachable.h.patch`**: Defines
   `swift_unreachable` via `std::abort()` instead of including
   `swift/Runtime/Config.h`, avoiding Swift runtime headers and `-UNDEBUG`
