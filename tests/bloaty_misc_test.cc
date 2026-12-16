@@ -1117,3 +1117,56 @@ TEST(SingleOpenTest, OpensOnceAndProbesDsymOnlyForMachO) {
   run(macho_with_dsym, "app");
   EXPECT_EQ(macho_with_dsym.opened, (std::vector<std::string>{"app", dsym}));
 }
+
+// In-memory Mach-O because yaml2obj pads LC_SEGMENT_64 to filesize.
+TEST(MachOSectionOffsetTest, ResolvesWrappedOffsetsOver4GiB) {
+  auto run = [](uint64_t vmaddr, uint64_t fileoff, uint64_t filesize,
+                uint64_t sec_addr, uint32_t sec_off) {
+    std::string macho;
+    // mach_header_64 (32B) + LC_SEGMENT_64 (72B, maxprot=0) + section_64 (80B).
+    for (uint32_t w :
+         {0xfeedfacfu, 0x0100000cu, 0u, 2u, 1u, 152u, 0u, 0u, 0x19u, 152u}) {
+      AppendLE32(&macho, w);
+    }
+    macho.append("__DWARF\0\0\0\0\0\0\0\0\0", 16);
+    for (uint64_t q : {vmaddr, filesize, fileoff, filesize}) {
+      AppendLE64(&macho, q);
+    }
+    for (uint32_t w : {0u, 0u, 1u, 0u}) {
+      AppendLE32(&macho, w);
+    }
+    macho.append("__debug_abbrev\0\0__DWARF\0\0\0\0\0\0\0\0\0", 32);
+    AppendLE64(&macho, sec_addr);
+    AppendLE64(&macho, 16);
+    AppendLE32(&macho, sec_off);
+    macho.resize(0x100, '\0');
+
+    std::unique_ptr<bloaty::InputFile> in =
+        std::make_unique<MemoryInputFile>(macho);
+    auto obj = bloaty::TryOpenObjectFile(in);
+    ASSERT_NE(obj, nullptr);
+    bloaty::DualMap base, out;
+    base.file_map.AddRange(0, macho.size(), "[Unmapped]");
+    bloaty::NameMunger munger;
+    bloaty::RangeSink sink(&obj->file_data(), bloaty::TraceOptions{},
+                           bloaty::DataSource::kSections, &base);
+    sink.AddOutput(&out, &munger);
+    obj->ProcessFile({&sink});
+  };
+
+  constexpr uint64_t k4GiB = uint64_t{1} << 32;
+  constexpr uint32_t kOff = 0xc0;  // In-bounds of the 0x100-byte buffer.
+  EXPECT_NO_THROW(run(0x1000, kOff, 0x20, 0x1000, kOff));
+  EXPECT_THROW(run(0x1000, kOff, k4GiB + 0x100, k4GiB + 0x1000, kOff),
+               bloaty::Error);
+  EXPECT_THROW(run(0x1000, kOff, 2 * k4GiB + 0x100, 2 * k4GiB + 0x1000, kOff),
+               bloaty::Error);
+  EXPECT_THROW(run(0x1000, k4GiB, 0x100, 0x1000, 0), bloaty::Error);
+  // Mismatched low 32 bits, rel >= filesize, addr < vmaddr, and overflow fall
+  // back to the in-bounds sec_off.
+  EXPECT_NO_THROW(run(0x1000, kOff, k4GiB + 0x100, k4GiB + 0x1000, 0));
+  EXPECT_NO_THROW(run(0x1000, kOff, k4GiB, k4GiB + 0x1000, kOff));
+  EXPECT_NO_THROW(run(0x2000, kOff, k4GiB + 0x100, 0x1000, kOff));
+  EXPECT_NO_THROW(
+      run(0x1000, UINT64_MAX - 0xff, k4GiB + 0x200, k4GiB + 0x11c0, kOff));
+}

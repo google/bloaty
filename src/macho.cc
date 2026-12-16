@@ -271,6 +271,31 @@ void ForEachLoadCommand(string_view maybe_fat_file, RangeSink* overhead_sink,
   }
 }
 
+// section_64::offset is uint32_t and wraps mod 2^32 in >4 GiB segments (e.g.
+// large dSYM __DWARF segments produced by dsymutil).  Reconstruct the 64-bit
+// file offset from the enclosing segment when it matches the stored offset.
+static uint64_t SectionFileOffset(const segment_command&, const section& sec) {
+  return sec.offset;
+}
+
+static uint64_t SectionFileOffset(const segment_command_64& seg,
+                                  const section_64& sec) {
+  // Skip sections outside the segment's file-backed range (e.g. zerofill or
+  // malformed headers) and guard seg.fileoff + rel against 64-bit overflow.
+  if (sec.addr < seg.vmaddr) {
+    return sec.offset;
+  }
+  uint64_t rel = sec.addr - seg.vmaddr;
+  if (rel >= seg.filesize || seg.fileoff > UINT64_MAX - rel) {
+    return sec.offset;
+  }
+  // Only fill in the truncated upper 32 bits when the low 32 bits agree with
+  // sec.offset, leaving stripped sections (offset == 0) and mismatched headers
+  // unchanged (sub-4 GiB matching sections already equal sec.offset).
+  uint64_t derived = seg.fileoff + rel;
+  return static_cast<uint32_t>(derived) == sec.offset ? derived : sec.offset;
+}
+
 template <class Segment, class Section>
 void AddSegmentAsFallback(string_view command_data, string_view file_data,
                           RangeSink* sink) {
@@ -307,8 +332,9 @@ void AddSegmentAsFallback(string_view command_data, string_view file_data,
     std::string label = absl::StrJoin(
         std::make_tuple(segname, ArrayToStr(section.sectname, 16)), ",");
     label = "[" + label + "]";
-    sink->AddRange("macho_fallback", label, section.addr, section.size,
-                   StrictSubstr(file_data, section.offset, filesize));
+    sink->AddRange(
+        "macho_fallback", label, section.addr, section.size,
+        StrictSubstr(file_data, SectionFileOffset(segment, section), filesize));
   }
 
   sink->AddRange("macho_fallback", "[" + std::string(segname) + "]",
@@ -366,13 +392,13 @@ void ParseSegment(LoadCommand cmd, RangeSink* sink) {
 
       std::string label = absl::StrJoin(
           std::make_tuple(segname, ArrayToStr(section.sectname, 16)), ",");
+      uint64_t fileoff = SectionFileOffset(segment, section);
       if (unmapped) {
-        sink->AddFileRange(
-            "macho_section", label,
-            StrictSubstr(cmd.file_data, section.offset, filesize));
+        sink->AddFileRange("macho_section", label,
+                           StrictSubstr(cmd.file_data, fileoff, filesize));
       } else {
         sink->AddRange("macho_section", label, section.addr, section.size,
-                       StrictSubstr(cmd.file_data, section.offset, filesize));
+                       StrictSubstr(cmd.file_data, fileoff, filesize));
       }
     }
   } else {
@@ -551,10 +577,11 @@ void CollectLiteralSections(LoadCommand cmd,
     if (sec_size == 0 || sec_size > UINT64_MAX - sec_addr) {
       continue;
     }
+    uint64_t fileoff = SectionFileOffset(segment, section);
     string_view sec_data;
-    if (entry_size == 0 && section.offset <= cmd.file_data.size() &&
-        sec_size <= cmd.file_data.size() - section.offset) {
-      sec_data = StrictSubstr(cmd.file_data, section.offset, sec_size);
+    if (entry_size == 0 && fileoff <= cmd.file_data.size() &&
+        sec_size <= cmd.file_data.size() - fileoff) {
+      sec_data = StrictSubstr(cmd.file_data, fileoff, sec_size);
     }
     sections->push_back({sec_addr, sec_addr + sec_size, entry_size, sec_data});
   }
@@ -707,8 +734,8 @@ void ReadDebugSectionsFromSegment(LoadCommand cmd, dwarf::File* dwarf) {
         break;
     }
 
-    string_view contents =
-        StrictSubstr(cmd.file_data, section.offset, filesize);
+    string_view contents = StrictSubstr(
+        cmd.file_data, SectionFileOffset(segment, section), filesize);
 
     if (sectname.find("__debug_") == 0) {
       sectname.remove_prefix(string_view("__debug_").size());
