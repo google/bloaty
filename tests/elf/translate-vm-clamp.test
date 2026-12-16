@@ -1,0 +1,60 @@
+# Test that TranslateVMToFile clamps to the mapped VM range so x86-64
+# reference-scanning disassembly does not read trailing file bytes past a
+# segment's file-backed region.
+#
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d symbols --raw-map --domain=vm | %FileCheck %s
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_EXEC
+  Machine:         EM_X86_64
+ProgramHeaders:
+  - Type:            PT_LOAD
+    Flags:           [ PF_R, PF_W, PF_X ]
+    FirstSec:        .rodata
+    LastSec:         .bss
+    VAddr:           0x1000
+    Align:           0x1000
+Sections:
+  - Name:            .rodata
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    Address:         0x1000
+    AddressAlign:    1
+    Size:            0x20
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address:         0x1020
+    AddressAlign:    1
+    # 16 NOP bytes; ends the file-backed portion of PT_LOAD at 0x1030.
+    Content:         '90909090909090909090909090909090'
+  - Name:            .bss
+    Type:            SHT_NOBITS
+    Flags:           [ SHF_ALLOC, SHF_WRITE ]
+    Address:         0x1030
+    AddressAlign:    1
+    Size:            0x10
+  - Name:            .trailing
+    Type:            SHT_PROGBITS
+    AddressAlign:    1
+    # Immediately follows .text in the file, outside PT_LOAD's p_filesz.
+    # mov rax, qword ptr [rip - 0x37] -> if read at 0x1030 (next RIP 0x1037),
+    # targets 0x1000 (.rodata) and attributes .rodata to oversized_fn.
+    Content:         '488b05c9ffffff909090909090909090'
+Symbols:
+  - Name:            oversized_fn
+    Type:            STT_FUNC
+    Section:         .text
+    Binding:         STB_GLOBAL
+    Value:           0x1020
+    # Extends past PT_LOAD's file-backed end (0x1030) into .bss (0x1030..0x1040).
+    Size:            0x20
+...
+
+# CHECK:      VM MAP:
+# CHECK:      1000-1020{{.*}}32{{.*}}[section .rodata]
+# CHECK-NEXT: 1020-1040{{.*}}32{{.*}}oversized_fn

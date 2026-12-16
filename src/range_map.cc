@@ -94,12 +94,16 @@ RangeMap::Map::const_iterator RangeMap::FindContainingOrAfter(
   }
 }
 
-bool RangeMap::Translate(uint64_t addr, uint64_t* translated) const {
+bool RangeMap::Translate(uint64_t addr, uint64_t* translated,
+                         uint64_t* size) const {
   auto iter = FindContaining(addr);
   if (iter == mappings_.end() || !iter->second.HasTranslation()) {
     return false;
   } else {
     *translated = TranslateWithEntry(iter, addr);
+    if (size) {
+      *size = RangeEnd(iter) - addr;
+    }
     return true;
   }
 }

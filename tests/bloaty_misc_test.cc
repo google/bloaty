@@ -507,6 +507,30 @@ TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
                          "file offset (0)", "contains: false");
 }
 
+TEST(RangeSinkTest, TranslateVMToFileClampsToMappedRange) {
+  const std::string file_storage = "0123456789abcdef";
+  bloaty::DualMap translator;
+  translator.vm_map.AddDualRange(0x1000, 4, 2, "mid");
+  translator.vm_map.AddDualRange(0x1004, 4, 10, "next");
+  translator.vm_map.AddDualRange(0x2000, 10, 12, "past_eof");
+  translator.vm_map.AddDualRange(0x3000, 4, file_storage.size(), "at_eof");
+  translator.vm_map.AddDualRange(0x4000, 4, file_storage.size() + 1, "oob");
+  translator.vm_map.AddRange(0x5000, 4, "bss");
+
+  MemoryInputFile file(file_storage);
+  bloaty::RangeSink sink(&file, bloaty::TraceOptions{},
+                         bloaty::DataSource::kSections, &translator);
+
+  EXPECT_EQ(sink.TranslateVMToFile(0x1000), "2345");
+  EXPECT_EQ(sink.TranslateVMToFile(0x1002), "45");
+  EXPECT_EQ(sink.TranslateVMToFile(0x1004), "abcd");
+  EXPECT_EQ(sink.TranslateVMToFile(0x2000), "cdef");
+  EXPECT_EQ(sink.TranslateVMToFile(0x3000), "");
+  EXPECT_THROW((void)sink.TranslateVMToFile(0x4000), bloaty::Error);
+  EXPECT_THROW((void)sink.TranslateVMToFile(0x5000), bloaty::Error);
+  EXPECT_THROW((void)sink.TranslateVMToFile(0x9000), bloaty::Error);
+}
+
 TEST(DwarfCUTest, CopyAndMovePreserveSkeleton) {
   using dwarf2reader::DW_AT_name;
   using dwarf2reader::DW_FORM_string;
