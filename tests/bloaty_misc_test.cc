@@ -228,6 +228,25 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
       "_T01 \xffSTMuSRSE5   \xff\xff\xff\xff\xff\xff\xff\xff"
       "fMr_"sv,
       "$s4main1AV5MacrofMr_"sv,
+      // AnonymousDescriptor (MXY) with non-identifier discriminator.
+      "$s1a1b1cMXYMXYTJrSpSrQri"sv,
+      "$s4mainyMXYTJrSpSrQri"sv,
+      // Signed int overflow in demangleMultiSubstitutions (RepeatCount + 27).
+      "$s4mainA2147483647_"sv,
+      "$s4mainA2147483621_"sv,
+      // Signed int overflow in
+      // demangleGenericSpecializationWithDroppedArguments (n + 1).
+      "$s4main1_Tt2147483647_EAmDaAF"sv,
+      // Signed int overflow in NodePrinter macro/closure (int)getIndex() + 1.
+      "$s4main1AV5MacrofMr2147483646_"sv,
+      "$s4main5MacrofMf2147483646_"sv,
+      "$s4main5MacrofMu2147483646_"sv,
+      "$s4mainyycfU2147483646_"sv,
+      "$s4mainyycfu2147483646_"sv,
+      // Failed remangle in setParentForOpaqueReturnTypeNodes and non-function
+      // LabelList in popFunctionParamLabels / printFunctionType.
+      "$s4_c`\xcaQri_T"sv,
+      "$sySkySaSkGD"sv,
   };
 
   for (std::string_view symbol : kMalformedSymbols) {
@@ -239,6 +258,9 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
             .empty());
   }
 
+  EXPECT_EQ(
+      bloaty::ItaniumDemangle("$s4main1aMXY", bloaty::DataSource::kFullSymbols),
+      "anonymous descriptor main");
   EXPECT_EQ(bloaty::ItaniumDemangle("$s4main1AV5MacrofMr_",
                                     bloaty::DataSource::kFullSymbols),
             "memberAttribute macro @Macro expansion #1 in main.A");

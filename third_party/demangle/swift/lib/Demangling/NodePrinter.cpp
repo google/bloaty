@@ -19,6 +19,7 @@
 #include "swift/Demangling/Demangle.h"
 #include "swift/Strings.h"
 #include <cassert>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -878,7 +879,8 @@ void NodePrinter::printFunctionType(NodePointer LabelList, NodePointer node,
     printConventionWithMangledCType("block");
     break;
   default:
-    assert(false && "Unhandled function type in printFunctionType!");
+    setInvalid();
+    return;
   }
 
   unsigned argIndex = node->getNumChildren() - 2;
@@ -1641,7 +1643,8 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
     bool hasName = Node->getNumChildren() >= 4;                            \
     NodePointer macroName = Node->getChild(hasName ? 2 : 1);               \
     NodePointer discriminator = Node->getChild(hasName ? 3 : 2);           \
-    if (!discriminator->hasIndex()) {                                      \
+    if (!discriminator->hasIndex() ||                                      \
+        discriminator->getIndex() >= INT_MAX) {                            \
       setInvalid();                                                        \
       return nullptr;                                                      \
     }                                                                      \
@@ -1653,6 +1656,10 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
   }
 #include "swift/Basic/MacroRoles.def"
   case Node::Kind::FreestandingMacroExpansion:
+    if (Node->getChild(2)->getIndex() >= INT_MAX) {
+      setInvalid();
+      return nullptr;
+    }
     return printEntity(Node, depth, asPrefixContext, TypePrinting::NoType,
                        /*hasName*/true, "freestanding macro expansion #",
                        (int)Node->getChild(2)->getIndex() + 1);
@@ -1675,6 +1682,10 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
     }
     return nullptr;
   case Node::Kind::MacroExpansionUniqueName:
+    if (Node->getChild(2)->getIndex() >= INT_MAX) {
+      setInvalid();
+      return nullptr;
+    }
     return printEntity(Node, depth, asPrefixContext, TypePrinting::NoType,
                        /*hasName*/true, "unique name #",
                        (int)Node->getChild(2)->getIndex() + 1);
@@ -1682,12 +1693,20 @@ NodePointer NodePrinter::print(NodePointer Node, unsigned depth,
     return printEntity(Node, depth, asPrefixContext, TypePrinting::NoType,
                        /*hasName*/ true);
   case Node::Kind::ExplicitClosure:
+    if (Node->getChild(1)->getIndex() >= INT_MAX) {
+      setInvalid();
+      return nullptr;
+    }
     return printEntity(
         Node, depth, asPrefixContext,
         Options.ShowFunctionArgumentTypes ? TypePrinting::FunctionStyle
                                           : TypePrinting::NoType,
         /*hasName*/ false, "closure #", (int)Node->getChild(1)->getIndex() + 1);
   case Node::Kind::ImplicitClosure:
+    if (Node->getChild(1)->getIndex() >= INT_MAX) {
+      setInvalid();
+      return nullptr;
+    }
     return printEntity(Node, depth, asPrefixContext,
                        Options.ShowFunctionArgumentTypes
                            ? TypePrinting::FunctionStyle

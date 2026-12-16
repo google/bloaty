@@ -1279,6 +1279,8 @@ NodePointer Demangler::demangleMultiSubstitutions() {
       // The previously demangled number is actually not a repeat count but
       // the large (> 26) index of a substitution. Because it's an index we
       // have to add 27 and not 26.
+      if (RepeatCount > INT_MAX - 27)
+        return nullptr;
       unsigned Idx = RepeatCount + 27;
       if (Idx >= Substitutions.size())
         return nullptr;
@@ -1723,7 +1725,8 @@ static Node *setParentForOpaqueReturnTypeNodes(Demangler &D, Node *parent,
     if (!parentID.empty())
       return StringRef(parentID);
     const auto mangleResult = mangleNode(parent, Flavor);
-    assert(mangleResult.isSuccess());
+    if (!mangleResult.isSuccess())
+      return StringRef();
     parentID = mangleResult.result();
     return StringRef(parentID);
   });
@@ -1825,9 +1828,6 @@ NodePointer Demangler::popFunctionParams(Node::Kind kind) {
 }
 
 NodePointer Demangler::popFunctionParamLabels(NodePointer Type) {
-  if (!IsOldFunctionTypeMangling && popNode(Node::Kind::EmptyList))
-    return createNode(Node::Kind::LabelList);
-
   if (!Type || Type->getKind() != Node::Kind::Type)
     return nullptr;
 
@@ -1838,6 +1838,9 @@ NodePointer Demangler::popFunctionParamLabels(NodePointer Type) {
   if (FuncType->getKind() != Node::Kind::FunctionType &&
       FuncType->getKind() != Node::Kind::NoEscapeFunctionType)
     return nullptr;
+
+  if (!IsOldFunctionTypeMangling && popNode(Node::Kind::EmptyList))
+    return createNode(Node::Kind::LabelList);
 
   unsigned FirstChildIdx = 0;
   if (isFunctionExecutionSemantics(FuncType->getChild(FirstChildIdx)))
@@ -2781,7 +2784,7 @@ NodePointer Demangler::demanglePrivateContextDescriptor() {
     return createWithChild(Node::Kind::ModuleDescriptor, Module);
   }
   case 'Y': {
-    auto Discriminator = popNode();
+    auto Discriminator = popNode(Node::Kind::Identifier);
     if (!Discriminator)
       return nullptr;
     auto Context = popContext();
@@ -3518,6 +3521,8 @@ NodePointer Demangler::demangleGenericSpecializationWithDroppedArguments() {
   NodePointer tmp = createNode(Node::Kind::GenericSpecialization);
   while (nextIf('t')) {
     int n = demangleNatural();
+    if (n == INT_MAX)
+      return nullptr;
     addChild(tmp, createNode(Node::Kind::DroppedArgument, n < 0 ? 0 : n + 1));
   }
   Node::Kind specKind;
