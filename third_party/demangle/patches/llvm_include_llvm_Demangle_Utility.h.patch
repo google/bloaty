@@ -1,0 +1,44 @@
+--- a/llvm/include/llvm/Demangle/Utility.h
++++ b/llvm/include/llvm/Demangle/Utility.h
+@@ -23,6 +23,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <limits>
++#include <new>
+ #include <string_view>
+ 
+ DEMANGLE_NAMESPACE_BEGIN
+@@ -32,12 +33,24 @@ class Node;
+ // Stream that AST nodes write their string representation into after the AST
+ // has been parsed.
+ class DEMANGLE_ABI OutputBuffer {
++  static constexpr size_t kMaxCapacity = 4 * 1024 * 1024;
++
+   char *Buffer = nullptr;
+   size_t CurrentPosition = 0;
+   size_t BufferCapacity = 0;
+ 
++  [[noreturn]] void failAlloc() {
++    std::free(Buffer);
++    Buffer = nullptr;
++    CurrentPosition = 0;
++    BufferCapacity = 0;
++    throw std::bad_alloc();
++  }
++
+   // Ensure there are at least N more positions in the buffer.
+   void grow(size_t N) {
++    if (N > kMaxCapacity || CurrentPosition > kMaxCapacity - N)
++      failAlloc();
+     size_t Need = N + CurrentPosition;
+     if (Need > BufferCapacity) {
+       // Reduce the number of reallocations, with a bit of hysteresis. The
+@@ -49,7 +62,7 @@ class DEMANGLE_ABI OutputBuffer {
+         BufferCapacity = Need;
+       Buffer = static_cast<char *>(std::realloc(Buffer, BufferCapacity));
+       if (Buffer == nullptr)
+-        std::abort();
++        failAlloc();
+     }
+   }
+ 
