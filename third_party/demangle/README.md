@@ -50,16 +50,31 @@ All local modifications to upstream files are tracked as unified patches in
   3. Handles EOF (`case 0:`) inside `demangleFuncSpecParam` `case 'p':`
      without calling `pushBack()`, preventing an infinite-loop OOM when a
      truncated function specialization ends in `'p'`.
+  4. Guards `RepeatCount + 27` in `demangleMultiSubstitutions` and `n + 1` in
+     `demangleGenericSpecializationWithDroppedArguments` against signed `int`
+     overflow when `demangleNatural()` returns near `INT_MAX`.
+  5. Requires `Node::Kind::Identifier` for `AnonymousDescriptor` (`MXY`)
+     discriminators in `demanglePrivateContextDescriptor` so non-text nodes
+     cannot reach `Remangler::mangleIdentifierImpl`.
+  6. Returns an empty `parentID` instead of asserting when `mangleNode` fails
+     in `setParentForOpaqueReturnTypeNodes`, and verifies `FuncType` is a
+     function type before popping `EmptyList` in `popFunctionParamLabels`.
 - **`swift_lib_Demangling_NodePrinter.cpp.patch`**:
   1. Guards `optionalGenSig` in `AutoDiffSubsetParametersThunk` against
      `size_t` underflow when `currentIndex == 0`.
   2. Replaces `printer_unreachable` on stray `DependentGenericParamCount`,
      `DependentGenericParamPackMarker`, and `DependentGenericParamValueMarker`
      nodes with `setInvalid(); return nullptr;` so malformed symbols do not
-     abort.
+     abort, and replaces the `assert(false)` default in `printFunctionType`
+     with `setInvalid(); return;`.
   3. Handles 3-child `*AttachedMacroExpansion` nodes (when
-     `demangleMacroExpansion` omits `attachedName`) and guards child count and
-     discriminator `hasIndex()` before dereferencing the discriminator node.
+     `demangleMacroExpansion` omits `attachedName`), guards child count and
+     discriminator `hasIndex()`, and guards `(int)getIndex() + 1` against
+     signed `int` overflow when `getIndex() >= INT_MAX` across macro expansion
+     and closure cases.
+- **`swift_lib_Demangling_Remangler.cpp.patch`**:
+  1. Guards `mangleIdentifierImpl` against null or non-text nodes with
+     `ManglingError::InvalidIdentifier`.
 
 ## Reproducibility
 

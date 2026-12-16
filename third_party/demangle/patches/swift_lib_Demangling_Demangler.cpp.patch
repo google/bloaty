@@ -9,7 +9,55 @@
    // Compute in 64-bit so we don't overflow 32-bit quantities.
    uint64_t NewSize = (uint64_t)NumElems + Rhs.size();
    if (NewSize > Capacity) {
-@@ -3002,9 +3004,11 @@
+@@ -1277,6 +1279,8 @@
+       // The previously demangled number is actually not a repeat count but
+       // the large (> 26) index of a substitution. Because it's an index we
+       // have to add 27 and not 26.
++      if (RepeatCount > INT_MAX - 27)
++        return nullptr;
+       unsigned Idx = RepeatCount + 27;
+       if (Idx >= Substitutions.size())
+         return nullptr;
+@@ -1721,7 +1725,8 @@
+     if (!parentID.empty())
+       return StringRef(parentID);
+     const auto mangleResult = mangleNode(parent, Flavor);
+-    assert(mangleResult.isSuccess());
++    if (!mangleResult.isSuccess())
++      return StringRef();
+     parentID = mangleResult.result();
+     return StringRef(parentID);
+   });
+@@ -1823,9 +1828,6 @@
+ }
+ 
+ NodePointer Demangler::popFunctionParamLabels(NodePointer Type) {
+-  if (!IsOldFunctionTypeMangling && popNode(Node::Kind::EmptyList))
+-    return createNode(Node::Kind::LabelList);
+-
+   if (!Type || Type->getKind() != Node::Kind::Type)
+     return nullptr;
+ 
+@@ -1837,6 +1839,9 @@
+       FuncType->getKind() != Node::Kind::NoEscapeFunctionType)
+     return nullptr;
+ 
++  if (!IsOldFunctionTypeMangling && popNode(Node::Kind::EmptyList))
++    return createNode(Node::Kind::LabelList);
++
+   unsigned FirstChildIdx = 0;
+   if (isFunctionExecutionSemantics(FuncType->getChild(FirstChildIdx)))
+     ++FirstChildIdx;
+@@ -2779,7 +2784,7 @@
+     return createWithChild(Node::Kind::ModuleDescriptor, Module);
+   }
+   case 'Y': {
+-    auto Discriminator = popNode();
++    auto Discriminator = popNode(Node::Kind::Identifier);
+     if (!Discriminator)
+       return nullptr;
+     auto Context = popContext();
+@@ -3002,9 +3007,11 @@
  
  NodePointer Demangler::demangleGenericParamIndex() {
    if (nextIf('d')) {
@@ -23,7 +71,7 @@
    }
    if (nextIf('z')) {
      return getDependentGenericParamType(0, 0);
-@@ -3012,7 +3016,10 @@
+@@ -3012,7 +3019,10 @@
    if (nextIf('s')) {
      return createNode(Node::Kind::ConstrainedExistentialSelf);
    }
@@ -35,7 +83,16 @@
  }
  
  NodePointer Demangler::popProtocolConformance() {
-@@ -3699,6 +3706,8 @@
+@@ -3511,6 +3521,8 @@
+   NodePointer tmp = createNode(Node::Kind::GenericSpecialization);
+   while (nextIf('t')) {
+     int n = demangleNatural();
++    if (n == INT_MAX)
++      return nullptr;
+     addChild(tmp, createNode(Node::Kind::DroppedArgument, n < 0 ? 0 : n + 1));
+   }
+   Node::Kind specKind;
+@@ -3699,6 +3711,8 @@
                                                 ConstantPropKeyPath)));
              break;
            }
@@ -44,7 +101,7 @@
            default:
              pushBack();
              return Param;
-@@ -4522,10 +4531,12 @@
+@@ -4522,10 +4536,12 @@
    if (hasParamCounts) {
      while (!nextIf('l')) {
        int count = 0;

@@ -448,6 +448,8 @@ bool Remangler::trySubstitution(Node *node, SubstitutionEntry &entry,
 }
 
 ManglingError Remangler::mangleIdentifierImpl(Node *node, bool isOperator) {
+  if (!node || !node->hasText())
+    return MANGLING_ERROR(ManglingError::InvalidIdentifier, node);
   SubstitutionEntry entry;
   if (trySubstitution(node, entry, /*treatAsIdentifier*/ true))
     return ManglingError::Success;
