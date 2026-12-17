@@ -12,7 +12,7 @@
 	url = https://github.com/protocolbuffers/protobuf.git
 [submodule "third_party/capstone"]
 	path = third_party/capstone
-	url = https://github.com/aquynh/capstone.git
+	url = https://github.com/capstone-engine/capstone.git
 [submodule "third_party/zlib"]
 	path = third_party/zlib
 	url = https://github.com/madler/zlib
