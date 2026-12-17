@@ -271,6 +271,23 @@ TEST(DemangleTest, MalformedSwiftSymbolsDoNotCrashOrOverflow) {
             "macro_expand_peers.S");
 }
 
+TEST(DemangleTest, NonNullTerminatedStringView) {
+  const std::string storage = "_Z3fooiEXTRA";
+  std::string_view slice(storage.data(), 7);
+  EXPECT_EQ(bloaty::ItaniumDemangle(slice, bloaty::DataSource::kShortSymbols),
+            "foo()");
+  EXPECT_EQ(bloaty::ItaniumDemangle(slice, bloaty::DataSource::kFullSymbols),
+            "foo(int)");
+  std::vector<char> exact(slice.begin(), slice.end());
+  EXPECT_EQ(
+      bloaty::ItaniumDemangle(std::string_view(exact.data(), exact.size()),
+                              bloaty::DataSource::kShortSymbols),
+      "foo()");
+  EXPECT_EQ(bloaty::ItaniumDemangle(std::string_view(),
+                                    bloaty::DataSource::kShortSymbols),
+            "");
+}
+
 TEST(ParseOptionsTest, VersionDoesNotExit) {
   std::vector<std::string> args = {"bloaty", "--version"};
   StrArr str_arr(args);
