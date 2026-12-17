@@ -162,8 +162,9 @@ std::string ItaniumDemangle(string_view symbol, DataSource source) {
   }
 
   if (source == DataSource::kShortSymbols) {
+    std::string nul_terminated(demangle_from);
     char demangled[1024];
-    if (absl::debugging_internal::Demangle(demangle_from.data(), demangled,
+    if (absl::debugging_internal::Demangle(nul_terminated.c_str(), demangled,
                                            sizeof(demangled))) {
       return std::string(demangled);
     } else if (char* ms = llvm::microsoftDemangle(
@@ -175,13 +176,14 @@ std::string ItaniumDemangle(string_view symbol, DataSource source) {
       std::string ret(ms);
       free(ms);
       return ret;
-    } else if (swift::Demangle::isSwiftSymbol(
-                   std::string(demangle_from).c_str())) {
+    } else if (swift::Demangle::isSwiftSymbol(nul_terminated.c_str())) {
       auto Opts =
           swift::Demangle::DemangleOptions::SimplifiedUIDemangleOptions();
       std::string swift =
           swift::Demangle::demangleSymbolAsString(demangle_from, Opts);
       return swift;
+    } else if (demangle_from.size() == symbol.size()) {
+      return nul_terminated;
     } else {
       return std::string(symbol);
     }
