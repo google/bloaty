@@ -39,6 +39,21 @@ static std::string RightPad(const std::string& input, size_t size) {
   return ret;
 }
 
+cs_arch CheckedReferenceArch(cs_arch arch, cs_mode mode) {
+  if (!CanDisassembleFindReferences(arch, mode)) {
+    THROW("Unsupported architecture for reference disassembly");
+  }
+  return arch;
+}
+
+cs_insn* AllocCapstoneInsn(csh handle) {
+  cs_insn* insn = cs_malloc(handle);
+  if (insn == nullptr) {
+    THROW("Couldn't allocate Capstone instruction.");
+  }
+  return insn;
+}
+
 }  // anonymous namespace
 
 bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode) {
@@ -47,28 +62,24 @@ bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode) {
   return arch == CS_ARCH_X86 && mode == CS_MODE_64;
 }
 
-void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink) {
-  if (!CanDisassembleFindReferences(info.arch, info.mode)) {
-    return;
-  }
+ReferenceDisassembler::ReferenceDisassembler(cs_arch arch, cs_mode mode)
+    : handle_(CheckedReferenceArch(arch, mode), mode),
+      insn_(AllocCapstoneInsn(handle_.get()), 1) {}
 
-  CapstoneHandle handle(info.arch, info.mode);
-
-  if (info.text.size() == 0) {
+void ReferenceDisassembler::FindReferences(string_view text,
+                                           uint64_t start_address,
+                                           RangeSink* sink) {
+  if (text.empty()) {
     THROW("Tried to disassemble empty function.");
   }
 
-  cs_insn* in = cs_malloc(handle.get());
-  if (in == nullptr) {
-    THROW("Couldn't allocate Capstone instruction.");
-  }
-  CapstoneInsn in_guard(in, 1);
-  uint64_t address = info.start_address;
-  const uint8_t* ptr = reinterpret_cast<const uint8_t*>(info.text.data());
-  size_t size = info.text.size();
+  cs_insn* in = insn_.get();
+  uint64_t address = start_address;
+  const uint8_t* ptr = reinterpret_cast<const uint8_t*>(text.data());
+  size_t size = text.size();
 
   while (size > 0) {
-    if (!cs_disasm_iter(handle.get(), &ptr, &size, &address, in)) {
+    if (!cs_disasm_iter(handle_.get(), &ptr, &size, &address, in)) {
       // Some symbols that end up in the .text section aren't really functions
       // but data.  Not sure why this happens.
       if (verbose_level > 1) {
