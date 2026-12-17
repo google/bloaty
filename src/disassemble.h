@@ -72,9 +72,22 @@ struct DisassemblyInfo {
   uint64_t start_address;
 };
 
+class ReferenceDisassembler {
+ public:
+  ReferenceDisassembler(cs_arch arch, cs_mode mode);
+  ReferenceDisassembler(const ReferenceDisassembler&) = delete;
+  ReferenceDisassembler& operator=(const ReferenceDisassembler&) = delete;
+
+  void FindReferences(std::string_view text, uint64_t start_address,
+                      RangeSink* sink);
+
+ private:
+  CapstoneHandle handle_;
+  CapstoneInsn insn_;
+};
+
 std::string DisassembleFunction(const DisassemblyInfo& info);
 bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode);
-void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink);
 
 }  // namespace bloaty
 

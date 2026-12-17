@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cctype>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -900,20 +901,21 @@ static uint64_t NormalizeSymbolValue(const ElfFile& elf, const Elf64_Sym& sym) {
 static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
                            SymbolTable* table, bool disassemble) {
   bool is_object = IsObjectFile(file.data());
-  DisassemblyInfo info{};
-  DisassemblyInfo* infop = &info;
-  bool can_disassemble = disassemble &&
-                         ReadElfArchMode(file, &info.arch, &info.mode) &&
-                         CanDisassembleFindReferences(info.arch, info.mode);
+  cs_arch arch{};
+  cs_mode mode{};
+  bool can_disassemble = disassemble && ReadElfArchMode(file, &arch, &mode) &&
+                         CanDisassembleFindReferences(arch, mode);
   // Avoid rescanning the full symbol table when reference discovery is
   // unavailable for this architecture.
   if (disassemble && !table && !can_disassemble) {
     return;
   }
 
+  std::optional<ReferenceDisassembler> disassembler;
   ForEachElf(
       file, sink,
-      [=](const ElfFile& elf, string_view /*filename*/, uint64_t index_base) {
+      [=, &disassembler](const ElfFile& elf, string_view /*filename*/,
+                         uint64_t index_base) {
         for (Elf64_Xword i = 1; i < elf.section_count(); i++) {
           ElfFile::Section section;
           elf.ReadSection(i, &section);
@@ -1005,10 +1007,12 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
                 WARN("Can't translate VM pointer ($0) to file", full_addr);
                 continue;
               }
-              infop->text =
+              string_view text =
                   sink->TranslateVMToFile(full_addr).substr(0, sym.st_size);
-              infop->start_address = full_addr;
-              DisassembleFindReferences(*infop, sink);
+              if (!disassembler) {
+                disassembler.emplace(arch, mode);
+              }
+              disassembler->FindReferences(text, full_addr, sink);
             }
           }
         }
