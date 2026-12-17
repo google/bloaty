@@ -209,8 +209,11 @@ else()
   set(CAPSTONE_SPARC_SUPPORT ON CACHE BOOL "SPARC support" FORCE)
   set(CAPSTONE_X86_SUPPORT ON CACHE BOOL "X86 support" FORCE)
   add_subdirectory(third_party/capstone EXCLUDE_FROM_ALL)
-  set_property(TARGET capstone PROPERTY FOLDER "third_party")
-  set(BLOATY_CAPSTONE_TARGET capstone)
+  # Link capstone_static (STATIC) instead of capstone (OBJECT): under
+  # CMAKE_OPTIMIZE_DEPENDENCIES, CMake drops target_link_libraries() edges from
+  # STATIC to OBJECT targets (CMake #24058), racing parallel MSBuild/Make builds.
+  set_property(TARGET capstone capstone_static PROPERTY FOLDER "third_party")
+  set(BLOATY_CAPSTONE_TARGET capstone_static)
 endif()
 
 if(ZLIB_FOUND)
