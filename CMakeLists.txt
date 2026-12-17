@@ -469,6 +469,7 @@ add_library(libbloaty STATIC
     src/bloaty.cc
     src/bloaty.h
     src/disassemble.cc
+    src/disassemble.h
     src/dwarf/attr.h
     src/dwarf/attr.cc
     src/dwarf/dwarf_util.h

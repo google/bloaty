@@ -37,7 +37,6 @@
 #include <vector>
 
 #include "absl/strings/strip.h"
-#include "capstone/capstone.h"
 #include "options.h"
 #include "range_map.h"
 #include "re.h"
@@ -399,18 +398,6 @@ struct DualMap {
   RangeMap vm_map;
   RangeMap file_map;
 };
-
-struct DisassemblyInfo {
-  std::string_view text;
-  DualMap symbol_map;
-  cs_arch arch;
-  cs_mode mode;
-  uint64_t start_address;
-};
-
-std::string DisassembleFunction(const DisassemblyInfo& info);
-bool CanDisassembleFindReferences(cs_arch arch, cs_mode mode);
-void DisassembleFindReferences(const DisassemblyInfo& info, RangeSink* sink);
 
 // Top-level API ///////////////////////////////////////////////////////////////
 

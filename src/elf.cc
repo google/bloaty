@@ -28,6 +28,7 @@
 #include "absl/strings/escaping.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
+#include "disassemble.h"
 #include "dwarf/debug_info.h"
 #include "util.h"
 
