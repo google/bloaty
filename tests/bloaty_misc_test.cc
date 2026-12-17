@@ -28,6 +28,7 @@
 
 #include "cli.h"
 #include "config_proto.h"
+#include "disassemble.h"
 #include "dwarf/debug_info.h"
 #include "dwarf/line_info.h"
 #include "dwarf_constants.h"

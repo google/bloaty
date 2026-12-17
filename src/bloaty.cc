@@ -64,6 +64,7 @@ typedef size_t z_size_t;
 #include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
+#include "disassemble.h"
 #include "llvm/Demangle/Demangle.h"
 #include "re.h"
 #include "swift/Demangling/Demangle.h"

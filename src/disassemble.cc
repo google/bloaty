@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include "disassemble.h"
+
 #include <string>
 #include <string_view>
 
@@ -36,43 +38,6 @@ static std::string RightPad(const std::string& input, size_t size) {
   }
   return ret;
 }
-
-class CapstoneHandle {
- public:
-  CapstoneHandle(cs_arch arch, cs_mode mode) {
-    if (cs_open(arch, mode, &handle_) != CS_ERR_OK) {
-      THROW("Couldn't initialize Capstone");
-    }
-    if (cs_option(handle_, CS_OPT_DETAIL, CS_OPT_ON) != CS_ERR_OK) {
-      cs_close(&handle_);
-      THROW("Couldn't initialize Capstone");
-    }
-  }
-  CapstoneHandle(const CapstoneHandle&) = delete;
-  CapstoneHandle& operator=(const CapstoneHandle&) = delete;
-  ~CapstoneHandle() { cs_close(&handle_); }
-
-  csh get() const { return handle_; }
-
- private:
-  csh handle_ = 0;
-};
-
-class CapstoneInsn {
- public:
-  CapstoneInsn(cs_insn* insn, size_t count) : insn_(insn), count_(count) {}
-  CapstoneInsn(const CapstoneInsn&) = delete;
-  CapstoneInsn& operator=(const CapstoneInsn&) = delete;
-  ~CapstoneInsn() {
-    if (insn_ != nullptr) {
-      cs_free(insn_, count_);
-    }
-  }
-
- private:
-  cs_insn* insn_ = nullptr;
-  size_t count_ = 0;
-};
 
 }  // anonymous namespace
 
