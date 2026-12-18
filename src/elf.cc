@@ -26,7 +26,8 @@
 #include <string_view>
 
 #include "absl/numeric/int128.h"
-#include "absl/strings/escaping.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "disassemble.h"
