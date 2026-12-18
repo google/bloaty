@@ -23,7 +23,6 @@
 #include <unordered_set>
 #include <vector>
 
-#include "absl/strings/str_join.h"
 #include "bloaty.h"
 #include "cli.h"
 #include "gtest/gtest.h"
@@ -61,8 +60,9 @@ inline std::string GetTestDirectory() {
 }
 
 inline std::string DebugString(const bloaty::AnalysisOptions& options) {
-  return "filenames=[" + absl::StrJoin(options.filenames, ", ") +
-         "] data_sources=[" + absl::StrJoin(options.data_sources, ", ") + "]";
+  return "filenames=[" + bloaty::JoinStrings(options.filenames, ", ") +
+         "] data_sources=[" + bloaty::JoinStrings(options.data_sources, ", ") +
+         "]";
 }
 
 #define NONE_STRING "[None]"
