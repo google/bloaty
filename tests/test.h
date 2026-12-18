@@ -24,7 +24,6 @@
 #include <vector>
 
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
 #include "bloaty.h"
 #include "cli.h"
 #include "gtest/gtest.h"
@@ -112,7 +111,7 @@ class BloatyTest : public ::testing::Test {
     output_->Print(options, &stream);
     std::string csv_output = stream.str();
 
-    std::vector<std::string> rows = absl::StrSplit(csv_output, '\n');
+    std::vector<std::string> rows = bloaty::SplitString(csv_output, '\n');
     // Output ends with a final '\n', trim this.
     ASSERT_EQ("", rows[rows.size() - 1]);
     rows.pop_back();
@@ -122,7 +121,7 @@ class BloatyTest : public ::testing::Test {
     ASSERT_EQ(rows.size() - 1, row_count);
     bool first = true;
     for (const auto& row : rows) {
-      std::vector<std::string> cols = absl::StrSplit(row, ',');
+      std::vector<std::string> cols = bloaty::SplitString(row, ',');
       if (first) {
         // header row should be: header1,header2,...,vmsize,filesize
         std::vector<std::string> expected_headers(output_->source_names());
