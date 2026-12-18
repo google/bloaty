@@ -1300,3 +1300,13 @@ TEST(StringUtilTest, SplitString) {
   EXPECT_EQ(bloaty::SplitString(",a,", ','), (Vec{"", "a", ""}));
   EXPECT_EQ(bloaty::SplitString(",", ','), (Vec{"", ""}));
 }
+
+TEST(StringUtilTest, JoinStrings) {
+  using Vec = std::vector<std::string>;
+  EXPECT_EQ(bloaty::JoinStrings(Vec{}, ", "), "");
+  EXPECT_EQ(bloaty::JoinStrings(Vec{"only"}, ", "), "only");
+  EXPECT_EQ(bloaty::JoinStrings(Vec{"a", "b", "c"}, ","), "a,b,c");
+  EXPECT_EQ(bloaty::JoinStrings(Vec{"a", "", "c"}, ", "), "a, , c");
+  const std::string arr[] = {"a", "b"};
+  EXPECT_EQ(bloaty::JoinStrings(arr, ""), "ab");
+}

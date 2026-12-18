@@ -15,11 +15,11 @@
 #include <algorithm>
 #include <cassert>
 #include <iostream>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
 
-#include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "dwarf/debug_info.h"
@@ -328,9 +328,8 @@ void AddSegmentAsFallback(string_view command_data, string_view file_data,
         break;
     }
 
-    std::string label = absl::StrJoin(
-        std::make_tuple(segname, ArrayToStr(section.sectname, 16)), ",");
-    label = "[" + label + "]";
+    std::string label = "[" + std::string(segname) + "," +
+                        std::string(ArrayToStr(section.sectname, 16)) + "]";
     sink->AddRange(
         "macho_fallback", label, section.addr, section.size,
         StrictSubstr(file_data, SectionFileOffset(segment, section), filesize));
@@ -389,8 +388,8 @@ void ParseSegment(LoadCommand cmd, RangeSink* sink) {
           break;
       }
 
-      std::string label = absl::StrJoin(
-          std::make_tuple(segname, ArrayToStr(section.sectname, 16)), ",");
+      std::string label = std::string(segname) + "," +
+                          std::string(ArrayToStr(section.sectname, 16));
       uint64_t fileoff = SectionFileOffset(segment, section);
       if (unmapped) {
         sink->AddFileRange("macho_section", label,

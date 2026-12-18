@@ -59,7 +59,6 @@ typedef size_t z_size_t;
 #include <sys/types.h>
 
 #include "absl/debugging/internal/demangle.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "disassemble.h"
@@ -899,7 +898,7 @@ void RollupOutput::PrintRowToCSV(const RollupRow& row,
   }
 
   std::string sep = tabs ? "\t" : ",";
-  *out << absl::StrJoin(parent_labels, sep) << "\n";
+  *out << JoinStrings(parent_labels, sep) << "\n";
 }
 
 void RollupOutput::PrintTreeToCSV(const RollupRow& row,
@@ -933,7 +932,7 @@ void RollupOutput::PrintToCSV(std::ostream* out, bool tabs,
     names.push_back("current_filesize");
   }
   std::string sep = tabs ? "\t" : ",";
-  *out << absl::StrJoin(names, sep) << "\n";
+  *out << JoinStrings(names, sep) << "\n";
   for (const auto& child_row : toplevel_row_.sorted_children) {
     PrintTreeToCSV(child_row, std::vector<std::string>(), out, tabs, csvDiff);
   }

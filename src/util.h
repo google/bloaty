@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -323,6 +324,26 @@ inline std::vector<std::string> SplitString(std::string_view str, char delim) {
     parts.emplace_back(str.substr(start, pos - start));
     start = pos + 1;
   }
+}
+
+inline std::string JoinStrings(std::span<const std::string> parts,
+                               std::string_view sep) {
+  if (parts.empty()) {
+    return {};
+  }
+  size_t total = sep.size() * (parts.size() - 1);
+  for (const std::string& part : parts) {
+    total += part.size();
+  }
+  std::string out;
+  out.reserve(total);
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (i > 0) {
+      out.append(sep);
+    }
+    out.append(parts[i]);
+  }
+  return out;
 }
 
 }  // namespace bloaty
