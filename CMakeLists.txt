@@ -514,7 +514,6 @@ target_link_libraries(libbloaty
     ${BLOATY_ZLIB_TARGET}
     ${BLOATY_ZSTD_TARGET}
     absl::demangle_internal
-    absl::str_format
     Threads::Threads
 )
 if(BLOATY_ENABLE_RE2)

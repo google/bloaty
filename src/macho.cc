@@ -19,7 +19,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
@@ -132,7 +131,7 @@ std::string CpuTypeToString(uint32_t cputype, uint32_t cpusubtype) {
           return "arm";
       }
     default:
-      return absl::StrFormat("cpu_%d", cputype);
+      return "cpu_" + std::to_string(cputype);
   }
 }
 
