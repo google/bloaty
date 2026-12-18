@@ -21,10 +21,8 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "config_proto.h"
 #include "util.h"
 
@@ -141,8 +139,9 @@ class ArgParser {
       }
       *val = ConsumeArg();
       return true;
-    } else if (is_long && absl::ConsumePrefix(&arg, std::string(flag) + "=")) {
-      *val = arg;
+    } else if (is_long && arg.starts_with(flag) && arg.size() > flag.size() &&
+               arg[flag.size()] == '=') {
+      *val = arg.substr(flag.size() + 1);
       index_++;
       return true;
     } else {
@@ -292,7 +291,7 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
     } else if (args.TryParseFlag("--version")) {
       printf("Bloaty McBloatface 1.1\n");
       return false;
-    } else if (absl::StartsWith(args.Arg(), "-")) {
+    } else if (args.Arg().starts_with("-")) {
       if (skip_unknown) {
         args.ConsumeAndSaveArg();
       } else {
