@@ -1259,3 +1259,34 @@ TEST(CheckedMathTest, AddAndMulOverflow) {
                bloaty::Error);
   EXPECT_THROW(bloaty::CheckedMul(UINT64_MAX, uint64_t{2}), bloaty::Error);
 }
+
+TEST(StringUtilTest, ParseInt) {
+  int64_t s = 0;
+  EXPECT_TRUE(bloaty::ParseInt("42", &s));
+  EXPECT_EQ(s, 42);
+  EXPECT_TRUE(bloaty::ParseInt(" \t\r\n+123\v\f ", &s));
+  EXPECT_EQ(s, 123);
+  EXPECT_TRUE(bloaty::ParseInt("  -456\t", &s));
+  EXPECT_EQ(s, -456);
+  EXPECT_TRUE(bloaty::ParseInt("-9223372036854775808", &s));
+  EXPECT_EQ(s, INT64_MIN);
+  EXPECT_TRUE(bloaty::ParseInt("9223372036854775807", &s));
+  EXPECT_EQ(s, INT64_MAX);
+  EXPECT_FALSE(bloaty::ParseInt("9223372036854775808", &s));
+  EXPECT_FALSE(bloaty::ParseInt("-9223372036854775809", &s));
+
+  uint64_t u = 0;
+  EXPECT_TRUE(bloaty::ParseInt("0", &u));
+  EXPECT_EQ(u, 0u);
+  EXPECT_TRUE(bloaty::ParseInt(" +18446744073709551615 ", &u));
+  EXPECT_EQ(u, UINT64_MAX);
+  EXPECT_FALSE(bloaty::ParseInt("18446744073709551616", &u));
+  EXPECT_FALSE(bloaty::ParseInt("-1", &u));
+  EXPECT_FALSE(bloaty::ParseInt("-0", &u));
+
+  for (std::string_view bad :
+       {"", "   ", "+", "-", "+-5", "+ 5", "- 5", "abc", "12x", "12 34"}) {
+    EXPECT_FALSE(bloaty::ParseInt(bad, &s)) << bad;
+    EXPECT_FALSE(bloaty::ParseInt(bad, &u)) << bad;
+  }
+}

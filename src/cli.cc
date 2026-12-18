@@ -21,7 +21,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "config_proto.h"
 #include "util.h"
@@ -155,7 +154,7 @@ class ArgParser {
       return false;
     }
 
-    if (!absl::SimpleAtoi(val_str, val)) {
+    if (!ParseInt(val_str, val)) {
       THROWF("option '$0' had non-integral argument: $1", flag, val_str);
     }
 

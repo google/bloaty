@@ -23,13 +23,13 @@
 #include <unordered_set>
 #include <vector>
 
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "bloaty.h"
 #include "cli.h"
 #include "gtest/gtest.h"
 #include "strarr.h"
+#include "util.h"
 
 #if defined(_MSC_VER)
 #define PATH_MAX 4096
@@ -134,8 +134,8 @@ class BloatyTest : public ::testing::Test {
         // Final two columns should parse as integer.
         int out;
         ASSERT_EQ(output_->source_names().size() + 2, cols.size());
-        ASSERT_TRUE(absl::SimpleAtoi(cols[cols.size() - 1], &out));
-        ASSERT_TRUE(absl::SimpleAtoi(cols[cols.size() - 2], &out));
+        ASSERT_TRUE(bloaty::ParseInt(cols[cols.size() - 1], &out));
+        ASSERT_TRUE(bloaty::ParseInt(cols[cols.size() - 2], &out));
       }
     }
   }
