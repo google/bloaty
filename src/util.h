@@ -15,14 +15,17 @@
 #ifndef BLOATY_UTIL_H_
 #define BLOATY_UTIL_H_
 
+#include <cassert>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
 
-#include "absl/base/config.h"
 #include "absl/numeric/int128.h"
 #include "absl/strings/substitute.h"
 
@@ -85,10 +88,16 @@ inline uint64_t CheckedAdd(uint64_t a, uint64_t b) {
   return static_cast<uint64_t>(c_128);
 }
 
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_add_overflow)
+#define BLOATY_HAVE_ADD_OVERFLOW 1
+#endif
+#endif
+
 template <class T>
 std::enable_if_t<std::is_signed_v<T> && std::is_integral_v<T>, void> CheckedAdd(
     T* accum, std::type_identity_t<T> val) {
-#if ABSL_HAVE_BUILTIN(__builtin_add_overflow)
+#ifdef BLOATY_HAVE_ADD_OVERFLOW
   if (__builtin_add_overflow(*accum, val, accum)) {
     THROW("integer overflow");
   }
@@ -101,6 +110,8 @@ std::enable_if_t<std::is_signed_v<T> && std::is_integral_v<T>, void> CheckedAdd(
   *accum += val;
 #endif
 }
+
+#undef BLOATY_HAVE_ADD_OVERFLOW
 
 inline uint64_t CheckedMul(uint64_t a, uint64_t b) {
   absl::uint128 a_128(a), b_128(b);
