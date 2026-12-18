@@ -32,13 +32,17 @@
 #include <assert.h>
 #include <stdint.h>
 
+#include <algorithm>
+#include <charconv>
+#include <cstdio>
 #include <exception>
+#include <iterator>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
-
-#include "absl/strings/str_cat.h"
 
 namespace bloaty {
 
@@ -114,12 +118,13 @@ class RangeMap {
   static std::string EntryDebugString(uint64_t addr, uint64_t size,
                                       uint64_t other_start,
                                       std::string_view label) {
-    std::string end =
-        size == kUnknownSize ? "?" : absl::StrCat(absl::Hex(addr + size));
-    std::string ret = absl::StrCat("[", absl::Hex(addr), ", ", end,
-                                   "] (size=", absl::Hex(size), "): ", label);
+    std::string end = size == kUnknownSize ? "?" : HexString(addr + size);
+    std::string ret = "[" + HexString(addr) + ", " + end +
+                      "] (size=" + HexString(size) + "): ";
+    ret.append(label);
     if (other_start != UINT64_MAX) {
-      absl::StrAppend(&ret, ", other_start=", absl::Hex(other_start));
+      ret += ", other_start=";
+      ret += HexString(other_start);
     }
     return ret;
   }
@@ -160,6 +165,13 @@ class RangeMap {
  private:
   friend class RangeMapTest;
   static const uint64_t kNoTranslation = UINT64_MAX;
+
+  static std::string HexString(uint64_t val) {
+    char buf[16];
+    auto result = std::to_chars(buf, buf + sizeof(buf), val, 16);
+    assert(result.ec == std::errc{});
+    return std::string(buf, result.ptr);
+  }
 
   struct Entry {
     Entry(std::string_view label_, uint64_t size_, uint64_t other_)

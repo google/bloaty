@@ -607,7 +607,7 @@ else()
 
     add_executable(range_map_test tests/range_map_test.cc src/range_map.cc)
     target_include_directories(range_map_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_link_libraries(range_map_test PRIVATE absl::strings gtest_main)
+    target_link_libraries(range_map_test PRIVATE gtest_main)
     bloaty_apply_flags(range_map_test)
     set_property(TARGET range_map_test PROPERTY FOLDER "tests")
 
