@@ -60,7 +60,6 @@ typedef size_t z_size_t;
 
 #include "absl/debugging/internal/demangle.h"
 #include "absl/strings/escaping.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
@@ -159,7 +158,7 @@ static std::string ItaniumDemangleImpl(string_view symbol, DataSource source) {
   }
 
   string_view demangle_from = symbol;
-  if (absl::StartsWith(demangle_from, "__Z")) {
+  if (demangle_from.starts_with("__Z")) {
     demangle_from.remove_prefix(1);
   }
 
@@ -782,7 +781,7 @@ bool RollupOutput::IsSame(const std::string& a, const std::string& b) {
     return true;
   }
 
-  if (absl::EndsWith(b, a + "]") || absl::EndsWith(a, b + "]")) {
+  if (b.ends_with(a + "]") || a.ends_with(b + "]")) {
     return true;
   }
 
