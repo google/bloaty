@@ -191,7 +191,7 @@ AttrValue AttrValue::ParseAttr(const CU& cu, uint16_t form, string_view* data) {
       if (cu.unit_sizes().dwarf_version() <= 2) {
         goto address_size;
       }
-      ABSL_FALLTHROUGH_INTENDED;
+      [[fallthrough]];
     case DW_FORM_sec_offset:
       if (cu.unit_sizes().dwarf64()) {
         return AttrValue(form, ReadEndian<uint64_t>(data, endian));

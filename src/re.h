@@ -21,8 +21,6 @@
 #include "re2/re2.h"
 #endif
 
-#include "absl/base/attributes.h"
-
 namespace bloaty {
 
 #ifdef USE_RE2

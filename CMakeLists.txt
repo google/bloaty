@@ -509,7 +509,6 @@ target_link_libraries(libbloaty
   PUBLIC
     ${BLOATY_CAPSTONE_TARGET}
     absl::config
-    absl::core_headers
     absl::int128
     absl::strings
   PRIVATE
