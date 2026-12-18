@@ -36,7 +36,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "absl/strings/strip.h"
 #include "options.h"
 #include "range_map.h"
 #include "re.h"
