@@ -26,7 +26,6 @@
 #include <string_view>
 #include <type_traits>
 
-#include "absl/numeric/int128.h"
 #include "absl/strings/substitute.h"
 
 namespace bloaty {
@@ -79,25 +78,32 @@ class Error : public std::runtime_error {
 #define BLOATY_ASSERT(expr) assert(expr)
 #endif
 
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_add_overflow) && \
+    __has_builtin(__builtin_mul_overflow)
+#define BLOATY_HAVE_OVERFLOW_BUILTINS 1
+#endif
+#endif
+
 inline uint64_t CheckedAdd(uint64_t a, uint64_t b) {
-  absl::uint128 a_128(a), b_128(b);
-  absl::uint128 c_128 = a_128 + b_128;
-  if (c_128 > UINT64_MAX) {
+#ifdef BLOATY_HAVE_OVERFLOW_BUILTINS
+  uint64_t c;
+  if (__builtin_add_overflow(a, b, &c)) {
     THROW("integer overflow in addition");
   }
-  return static_cast<uint64_t>(c_128);
+  return c;
+#else
+  if (b > std::numeric_limits<uint64_t>::max() - a) {
+    THROW("integer overflow in addition");
+  }
+  return a + b;
+#endif
 }
-
-#if defined(__has_builtin)
-#if __has_builtin(__builtin_add_overflow)
-#define BLOATY_HAVE_ADD_OVERFLOW 1
-#endif
-#endif
 
 template <class T>
 std::enable_if_t<std::is_signed_v<T> && std::is_integral_v<T>, void> CheckedAdd(
     T* accum, std::type_identity_t<T> val) {
-#ifdef BLOATY_HAVE_ADD_OVERFLOW
+#ifdef BLOATY_HAVE_OVERFLOW_BUILTINS
   if (__builtin_add_overflow(*accum, val, accum)) {
     THROW("integer overflow");
   }
@@ -111,16 +117,22 @@ std::enable_if_t<std::is_signed_v<T> && std::is_integral_v<T>, void> CheckedAdd(
 #endif
 }
 
-#undef BLOATY_HAVE_ADD_OVERFLOW
-
 inline uint64_t CheckedMul(uint64_t a, uint64_t b) {
-  absl::uint128 a_128(a), b_128(b);
-  absl::uint128 c = a_128 * b_128;
-  if (c > UINT64_MAX) {
+#ifdef BLOATY_HAVE_OVERFLOW_BUILTINS
+  uint64_t c;
+  if (__builtin_mul_overflow(a, b, &c)) {
     THROW("integer overflow in multiply");
   }
-  return static_cast<uint64_t>(c);
+  return c;
+#else
+  if (a != 0 && b > std::numeric_limits<uint64_t>::max() / a) {
+    THROW("integer overflow in multiply");
+  }
+  return a * b;
+#endif
 }
+
+#undef BLOATY_HAVE_OVERFLOW_BUILTINS
 
 // Offsets and sizes come from 64-bit file fields: take them as uint64_t so
 // that a 32-bit size_t cannot truncate them before the bounds check.
