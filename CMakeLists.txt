@@ -508,7 +508,6 @@ endif()
 target_link_libraries(libbloaty
   PUBLIC
     ${BLOATY_CAPSTONE_TARGET}
-    absl::int128
     absl::strings
   PRIVATE
     bloaty_demangle

@@ -1234,3 +1234,28 @@ TEST(MachOSectionOffsetTest, ResolvesWrappedOffsetsOver4GiB) {
   EXPECT_NO_THROW(
       run(0x1000, UINT64_MAX - 0xff, k4GiB + 0x200, k4GiB + 0x11c0, kOff));
 }
+
+TEST(CheckedMathTest, AddAndMulOverflow) {
+  EXPECT_EQ(bloaty::CheckedAdd(uint64_t{10}, uint64_t{20}), 30u);
+  EXPECT_EQ(bloaty::CheckedAdd(UINT64_MAX, uint64_t{0}), UINT64_MAX);
+  EXPECT_THROW(bloaty::CheckedAdd(UINT64_MAX, uint64_t{1}), bloaty::Error);
+  EXPECT_THROW(bloaty::CheckedAdd(uint64_t{1} << 63, uint64_t{1} << 63),
+               bloaty::Error);
+
+  int64_t accum = INT64_MAX - 5;
+  bloaty::CheckedAdd(&accum, 5);
+  EXPECT_EQ(accum, INT64_MAX);
+  EXPECT_THROW(bloaty::CheckedAdd(&accum, 1), bloaty::Error);
+  accum = INT64_MIN + 5;
+  bloaty::CheckedAdd(&accum, -5);
+  EXPECT_EQ(accum, INT64_MIN);
+  EXPECT_THROW(bloaty::CheckedAdd(&accum, -1), bloaty::Error);
+
+  EXPECT_EQ(bloaty::CheckedMul(uint64_t{0}, UINT64_MAX), 0u);
+  EXPECT_EQ(bloaty::CheckedMul(UINT64_MAX, uint64_t{1}), UINT64_MAX);
+  EXPECT_EQ(bloaty::CheckedMul(uint64_t{1} << 32, (uint64_t{1} << 32) - 1),
+            UINT64_MAX - ((uint64_t{1} << 32) - 1));
+  EXPECT_THROW(bloaty::CheckedMul(uint64_t{1} << 32, uint64_t{1} << 32),
+               bloaty::Error);
+  EXPECT_THROW(bloaty::CheckedMul(UINT64_MAX, uint64_t{2}), bloaty::Error);
+}
