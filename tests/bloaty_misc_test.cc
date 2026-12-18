@@ -1290,3 +1290,13 @@ TEST(StringUtilTest, ParseInt) {
     EXPECT_FALSE(bloaty::ParseInt(bad, &u)) << bad;
   }
 }
+
+TEST(StringUtilTest, SplitString) {
+  using Vec = std::vector<std::string>;
+  EXPECT_EQ(bloaty::SplitString("", ','), (Vec{""}));
+  EXPECT_EQ(bloaty::SplitString("abc", ','), (Vec{"abc"}));
+  EXPECT_EQ(bloaty::SplitString("a,b,c", ','), (Vec{"a", "b", "c"}));
+  EXPECT_EQ(bloaty::SplitString("a,,b", ','), (Vec{"a", "", "b"}));
+  EXPECT_EQ(bloaty::SplitString(",a,", ','), (Vec{"", "a", ""}));
+  EXPECT_EQ(bloaty::SplitString(",", ','), (Vec{"", ""}));
+}

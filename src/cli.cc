@@ -21,7 +21,6 @@
 #include <string_view>
 #include <vector>
 
-#include "absl/strings/str_split.h"
 #include "config_proto.h"
 #include "util.h"
 
@@ -208,7 +207,7 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
     } else if (args.TryParseOption("-c", &option)) {
       MergeConfigFile(option, options);
     } else if (args.TryParseOption("-d", &option)) {
-      std::vector<std::string> names = absl::StrSplit(option, ',');
+      std::vector<std::string> names = SplitString(option, ',');
       for (const auto& name : names) {
         options->data_sources.push_back(name);
       }

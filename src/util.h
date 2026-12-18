@@ -27,6 +27,7 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <vector>
 
 #include "absl/strings/substitute.h"
 
@@ -308,6 +309,20 @@ bool ParseInt(std::string_view str, T* out) {
   }
   *out = val;
   return true;
+}
+
+inline std::vector<std::string> SplitString(std::string_view str, char delim) {
+  std::vector<std::string> parts;
+  size_t start = 0;
+  while (true) {
+    size_t pos = str.find(delim, start);
+    if (pos == std::string_view::npos) {
+      parts.emplace_back(str.substr(start));
+      return parts;
+    }
+    parts.emplace_back(str.substr(start, pos - start));
+    start = pos + 1;
+  }
 }
 
 }  // namespace bloaty
