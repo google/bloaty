@@ -17,7 +17,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "bloaty.h"
 #include "capstone/capstone.h"
@@ -198,7 +197,11 @@ std::string DisassembleFunction(const DisassemblyInfo& info) {
         // qword ptr => QWORD
         while (ReImpl::PartialMatch(op_str, "(\\w?word) ptr", &match)) {
           std::string upper_match = match;
-          absl::AsciiStrToUpper(&upper_match);
+          for (char& c : upper_match) {
+            if (c >= 'a' && c <= 'z') {
+              c = static_cast<char>(c - ('a' - 'A'));
+            }
+          }
           ReImpl::Replace(&op_str, match + " ptr", upper_match);
         }
       }
