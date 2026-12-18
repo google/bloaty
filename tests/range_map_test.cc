@@ -600,4 +600,11 @@ TEST_F(RangeMapTest, TryGetSize) {
   ASSERT_EQ(size, 25);
 }
 
+TEST_F(RangeMapTest, EntryDebugStringHexFormatting) {
+  EXPECT_EQ(RangeMap::EntryDebugString(0, 0x1a, UINT64_MAX, "zero"),
+            "[0, 1a] (size=1a): zero");
+  EXPECT_EQ(RangeMap::EntryDebugString(0x100, kUnknownSize, 0x2b, "unk"),
+            "[100, ?] (size=ffffffffffffffff): unk, other_start=2b");
+}
+
 }  // namespace bloaty

@@ -17,7 +17,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/strings/str_cat.h"
 #include "bloaty.h"
 #include "capstone/capstone.h"
 #include "re.h"
@@ -229,8 +228,12 @@ std::string DisassembleFunction(const DisassemblyInfo& info) {
       }
     }
 
-    absl::StrAppend(&ret, " ", RightPad(label, 4),
-                    RightPad(std::string(mnemonic), 8), " ", op_str, "\n");
+    ret += " ";
+    ret += RightPad(label, 4);
+    ret += RightPad(std::string(mnemonic), 8);
+    ret += " ";
+    ret += op_str;
+    ret += "\n";
   }
 
   return ret;

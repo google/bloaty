@@ -156,7 +156,8 @@ bool RangeMap::TryGetSize(uint64_t addr, uint64_t* size) const {
 std::string RangeMap::DebugString() const {
   std::string ret;
   for (auto it = mappings_.begin(); it != mappings_.end(); ++it) {
-    absl::StrAppend(&ret, EntryDebugString(it), "\n");
+    ret += EntryDebugString(it);
+    ret += '\n';
   }
   return ret;
 }

@@ -25,7 +25,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/strings/str_cat.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "disassemble.h"
@@ -960,7 +959,7 @@ static void ReadELFSymbols(const InputFile& file, RangeSink* sink,
 
             // Synthesize a name for anonymous symbols.
             if (name.empty()) {
-              name_storage = absl::StrCat("[Anonymous symbol #", i, "]");
+              name_storage = "[Anonymous symbol #" + std::to_string(i) + "]";
               name = name_storage;
             }
 
@@ -1216,7 +1215,7 @@ std::string GetSegmentName(const ElfFile::Segment& segment, Elf64_Xword i,
   // RAM (e.g. core coupled RAM or CCRAM), or there may even be
   // memory overlays to support manual paging of code from flash
   // (which may be slow) into RAM.
-  std::string name(absl::StrCat("LOAD #", i, " ["));
+  std::string name = "LOAD #" + std::to_string(i) + " [";
 
   if (header.p_flags & PF_R) {
     name += 'R';
@@ -1233,7 +1232,7 @@ std::string GetSegmentName(const ElfFile::Segment& segment, Elf64_Xword i,
   name += ']';
 
   if (report_by == kReportByEscapedSegmentName) {
-    return absl::StrCat("[", name, "]");
+    return "[" + name + "]";
   } else {
     return name;
   }
