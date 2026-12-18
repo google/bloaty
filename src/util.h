@@ -15,6 +15,7 @@
 #ifndef BLOATY_UTIL_H_
 #define BLOATY_UTIL_H_
 
+#include <array>
 #include <cassert>
 #include <charconv>
 #include <cstddef>
@@ -29,8 +30,6 @@
 #include <system_error>
 #include <type_traits>
 #include <vector>
-
-#include "absl/strings/substitute.h"
 
 namespace bloaty {
 
@@ -53,10 +52,10 @@ class Error : public std::runtime_error {
 [[noreturn]] void Throw(const char* str, int line);
 
 #define THROW(msg) Throw(msg, __LINE__)
-#define THROWF(...) Throw(absl::Substitute(__VA_ARGS__).c_str(), __LINE__)
-#define WARN(...)                                                   \
-  if (verbose_level > 0) {                                          \
-    printf("WARNING: %s\n", absl::Substitute(__VA_ARGS__).c_str()); \
+#define THROWF(...) Throw(::bloaty::Substitute(__VA_ARGS__).c_str(), __LINE__)
+#define WARN(...)                                                       \
+  if (verbose_level > 0) {                                              \
+    printf("WARNING: %s\n", ::bloaty::Substitute(__VA_ARGS__).c_str()); \
   }
 
 #if !defined(_MSC_VER)
@@ -81,6 +80,93 @@ class Error : public std::runtime_error {
 #else
 #define BLOATY_ASSERT(expr) assert(expr)
 #endif
+
+namespace internal {
+
+void InvalidSubstituteFormatString();
+
+template <size_t NumArgs>
+struct SubstituteFormatString {
+  std::string_view sv;
+
+  template <size_t N>
+  consteval SubstituteFormatString(const char (&s)[N]) : sv(s, N - 1) {
+    for (size_t i = 0; i < sv.size(); ++i) {
+      if (sv[i] != '$') {
+        continue;
+      }
+      if (i + 1 >= sv.size()) {
+        InvalidSubstituteFormatString();
+      }
+      char next = sv[++i];
+      if (next == '$') {
+        continue;
+      }
+      if (next < '0' || next > '9' ||
+          static_cast<size_t>(next - '0') >= NumArgs) {
+        InvalidSubstituteFormatString();
+      }
+    }
+  }
+};
+
+class SubstituteArg {
+ public:
+  SubstituteArg(const char* value) : piece_(value ? value : "") {}
+  SubstituteArg(const std::string& value) : piece_(value) {}
+  SubstituteArg(std::string_view value) : piece_(value) {}
+  SubstituteArg(char value) {
+    scratch_[0] = value;
+    piece_ = std::string_view(scratch_.data(), 1);
+  }
+  SubstituteArg(const void*) = delete;
+  SubstituteArg(bool value) : piece_(value ? "true" : "false") {}
+  SubstituteArg(int value) { FormatInt(value); }
+  SubstituteArg(unsigned int value) { FormatInt(value); }
+  SubstituteArg(long value) { FormatInt(value); }
+  SubstituteArg(unsigned long value) { FormatInt(value); }
+  SubstituteArg(long long value) { FormatInt(value); }
+  SubstituteArg(unsigned long long value) { FormatInt(value); }
+
+  SubstituteArg(const SubstituteArg&) = delete;
+  SubstituteArg& operator=(const SubstituteArg&) = delete;
+
+  std::string_view piece() const { return piece_; }
+
+ private:
+  template <typename T>
+  void FormatInt(T value) {
+    auto result = std::to_chars(scratch_.data(),
+                                scratch_.data() + scratch_.size(), value);
+    BLOATY_ASSERT(result.ec == std::errc{});
+    piece_ = std::string_view(
+        scratch_.data(), static_cast<size_t>(result.ptr - scratch_.data()));
+  }
+
+  std::string_view piece_;
+  std::array<char, 32> scratch_;
+};
+
+std::string SubstituteImpl(std::string_view format,
+                           std::span<const SubstituteArg> args);
+
+}  // namespace internal
+
+template <typename... Args>
+std::string Substitute(
+    std::type_identity_t<internal::SubstituteFormatString<sizeof...(Args)>>
+        format,
+    const Args&... args) {
+  static_assert(sizeof...(Args) <= 10,
+                "Substitute supports at most 10 arguments ($0..$9)");
+  if constexpr (sizeof...(Args) == 0) {
+    return internal::SubstituteImpl(format.sv, {});
+  } else {
+    const std::array<internal::SubstituteArg, sizeof...(Args)> arg_array = {
+        {internal::SubstituteArg(args)...}};
+    return internal::SubstituteImpl(format.sv, arg_array);
+  }
+}
 
 #if defined(__has_builtin)
 #if __has_builtin(__builtin_add_overflow) && \

@@ -55,7 +55,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "absl/strings/substitute.h"
 #include "dwarf/attr.h"
 #include "dwarf/dwarf_util.h"
 #include "dwarf_constants.h"

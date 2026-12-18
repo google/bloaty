@@ -1310,3 +1310,28 @@ TEST(StringUtilTest, JoinStrings) {
   const std::string arr[] = {"a", "b"};
   EXPECT_EQ(bloaty::JoinStrings(arr, ""), "ab");
 }
+
+TEST(StringUtilTest, Substitute) {
+  EXPECT_EQ(bloaty::Substitute("plain text"), "plain text");
+  EXPECT_EQ(bloaty::Substitute("100$$ $$0"), "100$ $0");
+  EXPECT_EQ(bloaty::Substitute("$1-$0-$1", "a", std::string("b")), "b-a-b");
+  EXPECT_EQ(
+      bloaty::Substitute("$0$1$2$3$4$5$6$7$8$9", 0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+      "0123456789");
+  EXPECT_EQ(bloaty::Substitute("c=$0 u8=$1 s8=$2", 'A', uint8_t{65},
+                               static_cast<signed char>(-5)),
+            "c=A u8=65 s8=-5");
+  EXPECT_EQ(bloaty::Substitute("$0/$1", true, false), "true/false");
+  EXPECT_EQ(bloaty::Substitute("$0 $1 $2 $3", INT64_MIN, INT64_MAX, UINT64_MAX,
+                               static_cast<unsigned long>(42)),
+            "-9223372036854775808 9223372036854775807 18446744073709551615 42");
+  const char* null_str = nullptr;
+  char mut_buf[] = "mut";
+  EXPECT_EQ(bloaty::Substitute(""), "");
+  EXPECT_EQ(bloaty::Substitute("[$0][$1][$2]", null_str, mut_buf,
+                               std::string_view("sv")),
+            "[][mut][sv]");
+  EXPECT_EQ(bloaty::Substitute("$0/$1", static_cast<short>(-7),
+                               static_cast<unsigned short>(65535)),
+            "-7/65535");
+}

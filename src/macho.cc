@@ -20,7 +20,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "dwarf/debug_info.h"
 #include "string.h"

@@ -508,7 +508,6 @@ endif()
 target_link_libraries(libbloaty
   PUBLIC
     ${BLOATY_CAPSTONE_TARGET}
-    absl::strings
   PRIVATE
     bloaty_demangle
     ${BLOATY_ZLIB_TARGET}
@@ -538,7 +537,6 @@ else()
       libbloaty
     PRIVATE
       bloaty_proto
-      absl::strings
   )
   bloaty_apply_flags(bloaty_cli)
   set_property(TARGET bloaty_cli PROPERTY FOLDER "bloaty")
