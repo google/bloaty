@@ -16,6 +16,7 @@
 #define BLOATY_UTIL_H_
 
 #include <cassert>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 
 #include "absl/strings/substitute.h"
@@ -270,6 +272,43 @@ inline void SkipBytes(uint64_t bytes, std::string_view* data) {
 void SkipWhitespace(std::string_view* data);
 
 std::string FixedWidthString(const std::string& input, size_t size);
+
+// String utilities ////////////////////////////////////////////////////////////
+
+// ASCII-only: avoids std::isspace's signed-char UB and locale dependence.
+inline bool IsAsciiSpace(char c) {
+  return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' ||
+         c == '\f';
+}
+
+template <typename T>
+bool ParseInt(std::string_view str, T* out) {
+  static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>);
+  while (!str.empty() && IsAsciiSpace(str.front())) {
+    str.remove_prefix(1);
+  }
+  while (!str.empty() && IsAsciiSpace(str.back())) {
+    str.remove_suffix(1);
+  }
+  if (str.empty()) {
+    return false;
+  }
+  if (str.front() == '+') {
+    str.remove_prefix(1);
+    if (str.empty() || str.front() < '0' || str.front() > '9') {
+      return false;
+    }
+  }
+  T val{};
+  const char* begin = str.data();
+  const char* end = begin + str.size();
+  auto [ptr, ec] = std::from_chars(begin, end, val);
+  if (ec != std::errc{} || ptr != end) {
+    return false;
+  }
+  *out = val;
+  return true;
+}
 
 }  // namespace bloaty
 

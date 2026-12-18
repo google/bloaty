@@ -25,7 +25,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
@@ -59,7 +58,7 @@ struct NullFunc {
 
 size_t StringViewToSize(string_view str) {
   size_t ret;
-  if (!absl::SimpleAtoi(str, &ret)) {
+  if (!ParseInt(str, &ret)) {
     THROWF("couldn't convert string '$0' to integer.", str);
   }
   return ret;
