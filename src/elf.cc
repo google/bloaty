@@ -25,7 +25,6 @@
 #include <string>
 #include <string_view>
 
-#include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "disassemble.h"
 #include "dwarf/debug_info.h"

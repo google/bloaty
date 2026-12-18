@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "source_map.h"
 #include "util.h"

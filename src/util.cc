@@ -18,6 +18,43 @@ using std::string_view;
 
 namespace bloaty {
 
+namespace internal {
+
+std::string SubstituteImpl(std::string_view format,
+                           std::span<const SubstituteArg> args) {
+  size_t out_size = 0;
+  for (size_t i = 0; i < format.size(); ++i) {
+    if (format[i] != '$') {
+      ++out_size;
+      continue;
+    }
+    char next = format[++i];
+    if (next == '$') {
+      ++out_size;
+    } else {
+      out_size += args[static_cast<size_t>(next - '0')].piece().size();
+    }
+  }
+
+  std::string out;
+  out.reserve(out_size);
+  for (size_t i = 0; i < format.size(); ++i) {
+    if (format[i] != '$') {
+      out.push_back(format[i]);
+      continue;
+    }
+    char next = format[++i];
+    if (next == '$') {
+      out.push_back('$');
+    } else {
+      out.append(args[static_cast<size_t>(next - '0')].piece());
+    }
+  }
+  return out;
+}
+
+}  // namespace internal
+
 [[noreturn]] void Throw(const char* str, int line) {
   throw bloaty::Error(str, __FILE__, line);
 }

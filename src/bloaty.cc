@@ -59,7 +59,6 @@ typedef size_t z_size_t;
 #include <sys/types.h>
 
 #include "absl/debugging/internal/demangle.h"
-#include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "disassemble.h"
 #include "llvm/Demangle/Demangle.h"
@@ -543,7 +542,7 @@ void Rollup::SortAndAggregateRows(RollupRow* row, const Rollup* base,
 
   RollupRow others_row(others_label);
   others_row.other_count = child_rows.size() - options.max_rows_per_level;
-  others_row.name = absl::Substitute("[$0 Others]", others_row.other_count);
+  others_row.name = Substitute("[$0 Others]", others_row.other_count);
   Rollup others_rollup;
   Rollup others_base;
 
@@ -982,16 +981,16 @@ bool MmapInputFile::DoTryOpen(std::string_view filename,
 
   if (fd.fd() < 0) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't open file '$0': $1\n", filename,
-                                strerror(errno));
+      *error = Substitute("couldn't open file '$0': $1\n", filename,
+                          strerror(errno));
     }
     return false;
   }
 
   if (fstat(fd.fd(), &buf) < 0) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't stat file '$0': $1\n", filename,
-                                strerror(errno));
+      *error = Substitute("couldn't stat file '$0': $1\n", filename,
+                          strerror(errno));
     }
     return false;
   }
@@ -1001,8 +1000,8 @@ bool MmapInputFile::DoTryOpen(std::string_view filename,
 
   if (map == MAP_FAILED) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't mmap file '$0': $1", filename,
-                                strerror(errno));
+      *error =
+          Substitute("couldn't mmap file '$0': $1", filename, strerror(errno));
     }
     return false;
   }
@@ -1081,16 +1080,16 @@ bool Win32MMapInputFile::DoTryOpen(std::string_view filename,
 
   if (fd.h() == INVALID_HANDLE_VALUE) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't open file '$0': $1", filename,
-                                ::GetLastError());
+      *error =
+          Substitute("couldn't open file '$0': $1", filename, ::GetLastError());
     }
     return false;
   }
 
   if (!::GetFileSizeEx(fd.h(), &li)) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't stat file '$0': $1", filename,
-                                ::GetLastError());
+      *error =
+          Substitute("couldn't stat file '$0': $1", filename, ::GetLastError());
     }
     return false;
   }
@@ -1099,8 +1098,8 @@ bool Win32MMapInputFile::DoTryOpen(std::string_view filename,
       ::CreateFileMappingA(fd.h(), NULL, PAGE_READONLY, 0, 0, nullptr));
   if (!mapfd.h()) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't create file mapping '$0': $1",
-                                filename, ::GetLastError());
+      *error = Substitute("couldn't create file mapping '$0': $1", filename,
+                          ::GetLastError());
     }
     return false;
   }
@@ -1108,8 +1107,8 @@ bool Win32MMapInputFile::DoTryOpen(std::string_view filename,
   map = static_cast<char*>(::MapViewOfFile(mapfd.h(), FILE_MAP_READ, 0, 0, 0));
   if (!map) {
     if (error != nullptr) {
-      *error = absl::Substitute("couldn't MapViewOfFile file '$0': $1",
-                                filename, ::GetLastError());
+      *error = Substitute("couldn't MapViewOfFile file '$0': $1", filename,
+                          ::GetLastError());
     }
     return false;
   }
@@ -2276,21 +2275,21 @@ void Bloaty::ScanAndRollup(const AnalysisOptions& options,
     std::string unused_debug;
     for (const auto& pair : debug_files_) {
       unused_debug +=
-          absl::Substitute("$0   $1\n", BytesToHexString(pair.first).c_str(),
-                           pair.second.c_str());
+          Substitute("$0   $1\n", BytesToHexString(pair.first).c_str(),
+                     pair.second.c_str());
     }
 
     for (const auto& filename : input_files_) {
       std::string id;
       TryGetBuildId(filename, &id);
-      input_files += absl::Substitute("$0   $1\n", BytesToHexString(id).c_str(),
-                                      filename.c_str());
+      input_files += Substitute("$0   $1\n", BytesToHexString(id).c_str(),
+                                filename.c_str());
     }
     for (const auto& filename : base_files_) {
       std::string id;
       TryGetBuildId(filename, &id);
-      input_files += absl::Substitute("$0   $1\n", BytesToHexString(id).c_str(),
-                                      filename.c_str());
+      input_files += Substitute("$0   $1\n", BytesToHexString(id).c_str(),
+                                filename.c_str());
     }
     THROWF(
         "Debug file(s) build ID did not match any input file build "

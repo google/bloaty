@@ -29,7 +29,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "dwarf/attr.h"
 #include "dwarf/debug_info.h"
