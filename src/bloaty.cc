@@ -59,7 +59,6 @@ typedef size_t z_size_t;
 #include <sys/types.h>
 
 #include "absl/debugging/internal/demangle.h"
-#include "absl/strings/escaping.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
@@ -148,6 +147,18 @@ static std::string CSVEscape(string_view str) {
   } else {
     return std::string(str);
   }
+}
+
+static std::string BytesToHexString(string_view from) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(from.size() * 2);
+  for (char ch : from) {
+    unsigned char byte = static_cast<unsigned char>(ch);
+    out.push_back(kHex[byte >> 4]);
+    out.push_back(kHex[byte & 0x0f]);
+  }
+  return out;
 }
 
 static std::string ItaniumDemangleImpl(string_view symbol, DataSource source) {
@@ -1788,8 +1799,8 @@ void Bloaty::TryValidateAndAddDsym(const std::string& dsym_path,
 
   if (main_build_id != dsym_build_id) {
     THROWF("dSYM file $0 has mismatched build ID (expected $1, got $2)",
-           dsym_path, absl::BytesToHexString(main_build_id),
-           absl::BytesToHexString(dsym_build_id));
+           dsym_path, BytesToHexString(main_build_id),
+           BytesToHexString(dsym_build_id));
   }
 
   AddDebugFilename(dsym_path);
@@ -1891,8 +1902,7 @@ std::unique_ptr<ObjectFile> Bloaty::TryAutoLoadDsym(
       WARN(
           "dSYM file $0 has mismatched build ID (expected $1, got $2) - "
           "skipping",
-          dsym_path, absl::BytesToHexString(main_id),
-          absl::BytesToHexString(dsym_id));
+          dsym_path, BytesToHexString(main_id), BytesToHexString(dsym_id));
       return nullptr;
     }
     if (verbose_level > 1) {
@@ -2266,22 +2276,22 @@ void Bloaty::ScanAndRollup(const AnalysisOptions& options,
     std::string input_files;
     std::string unused_debug;
     for (const auto& pair : debug_files_) {
-      unused_debug += absl::Substitute(
-          "$0   $1\n", absl::BytesToHexString(pair.first).c_str(),
-          pair.second.c_str());
+      unused_debug +=
+          absl::Substitute("$0   $1\n", BytesToHexString(pair.first).c_str(),
+                           pair.second.c_str());
     }
 
     for (const auto& filename : input_files_) {
       std::string id;
       TryGetBuildId(filename, &id);
-      input_files += absl::Substitute(
-          "$0   $1\n", absl::BytesToHexString(id).c_str(), filename.c_str());
+      input_files += absl::Substitute("$0   $1\n", BytesToHexString(id).c_str(),
+                                      filename.c_str());
     }
     for (const auto& filename : base_files_) {
       std::string id;
       TryGetBuildId(filename, &id);
-      input_files += absl::Substitute(
-          "$0   $1\n", absl::BytesToHexString(id).c_str(), filename.c_str());
+      input_files += absl::Substitute("$0   $1\n", BytesToHexString(id).c_str(),
+                                      filename.c_str());
     }
     THROWF(
         "Debug file(s) build ID did not match any input file build "
