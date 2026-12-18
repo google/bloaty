@@ -29,8 +29,6 @@
 #include <utility>
 #include <vector>
 
-#include "absl/base/attributes.h"
-#include "absl/base/macros.h"
 #include "absl/strings/substitute.h"
 #include "bloaty.h"
 #include "dwarf/attr.h"
