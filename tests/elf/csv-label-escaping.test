@@ -1,0 +1,36 @@
+# Test that --csv and --tsv quote labels holding a separator. Section names
+# come from .shstrtab and may contain any byte but NUL, so an unquoted tab or
+# newline splits one row into several and lets a crafted binary inject rows
+# into output that other tools parse.
+
+# RUN: %yaml2obj %s -o %t.o
+# RUN: %bloaty %t.o -d sections --csv -n 0 | %FileCheck %s --check-prefix=CSV
+# RUN: %bloaty %t.o -d sections --tsv -n 0 | %FileCheck %s --check-prefix=TSV
+
+# The section below is named ".fake<TAB>0<TAB>0<LF>[injected]", which without
+# quoting forges a second record. Both formats must emit it as one quoted
+# field, so the sizes stay on the same record as the label.
+
+# CSV: ".fake
+# CSV-NEXT: [injected]",
+
+# TSV: ".fake
+# TSV-NEXT: [injected]"
+
+--- !ELF
+FileHeader:
+  Class:           ELFCLASS64
+  Data:            ELFDATA2LSB
+  Type:            ET_REL
+  Machine:         EM_X86_64
+Sections:
+  - Name:            .text
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign:    0x10
+    Content:         554889E5B8050000005DC3
+  - Name:            ".fake\t0\t0\n[injected]"
+    Type:            SHT_PROGBITS
+    Flags:           [ SHF_ALLOC ]
+    AddressAlign:    0x1
+    Content:         '0102030405060708'
