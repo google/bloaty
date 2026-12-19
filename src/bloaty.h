@@ -133,8 +133,21 @@ class RangeSink {
 
   void AddRange(const char* analyzer, std::string_view name, uint64_t vmaddr,
                 uint64_t vmsize, std::string_view file_range) {
-    AddRange(analyzer, name, vmaddr, vmsize,
-             file_range.data() - file_->data().data(), file_range.size());
+    // |file_range| does not necessarily point into this file.  Sections with
+    // no file contents (SHT_NOBITS, p_filesz == 0) carry an empty view whose
+    // data pointer is null, and decompressed debug sections live in a separate
+    // buffer.  Subtracting the file's base pointer from such a view has no
+    // defined result, so resolve the offset with FileOffset() and record no
+    // file range when it does not resolve.
+    uint64_t fileoff = 0;
+    uint64_t filesize = 0;
+    if (!file_range.empty()) {
+      if (std::optional<uint64_t> offset = FileOffset(file_range.data())) {
+        fileoff = *offset;
+        filesize = file_range.size();
+      }
+    }
+    AddRange(analyzer, name, vmaddr, vmsize, fileoff, filesize);
   }
 
   void AddFileRange(const char* analyzer, std::string_view name,

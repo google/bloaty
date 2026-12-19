@@ -463,6 +463,31 @@ std::string BuildDwarf4LineTable(const std::vector<uint8_t>& program) {
 
 }  // namespace
 
+TEST(RangeSinkTest, AddRangeIgnoresFileRangeOutsideInputFile) {
+  const std::string file_storage = "0123456789";
+  const std::string unrelated = "abcdefgh";
+
+  bloaty::DualMap map;
+  bloaty::NameMunger munger;
+  bloaty::TraceOptions options;
+  MemoryInputFile file(file_storage);
+  bloaty::RangeSink sink(&file, options, bloaty::DataSource::kSegments,
+                         /*translator=*/nullptr);
+  sink.AddOutput(&map, &munger);
+
+  // What ELF hands us for a SHT_NOBITS section or a p_filesz == 0 segment: an
+  // empty view with a null data pointer, which carries no file offset.
+  sink.AddRange("test", "nobits", 0x1000, 0x100, std::string_view());
+
+  // A range held in a buffer that is not part of the input file, as happens
+  // for decompressed debug sections.
+  sink.AddRange("test", "unrelated", 0x2000, 0x100, unrelated);
+
+  // Neither range has a file offset, so only the VM side is recorded.
+  EXPECT_EQ(map.file_map.GetMaxAddress(), 0u);
+  EXPECT_EQ(map.vm_map.GetMaxAddress(), 0x2100u);
+}
+
 TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
   const std::string file_storage = "abcdefgh";
   const std::string unrelated = "12345678";

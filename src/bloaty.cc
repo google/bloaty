@@ -1300,8 +1300,14 @@ void RangeSink::AddFileRangeForVMAddr(const char* analyzer,
 void RangeSink::AddFileRangeForFileRange(const char* analyzer,
                                          std::string_view from_file_range,
                                          std::string_view file_range) {
-  uint64_t file_offset = file_range.data() - file_->data().data();
-  uint64_t from_file_offset = from_file_range.data() - file_->data().data();
+  std::optional<uint64_t> maybe_offset = FileOffset(file_range.data());
+  std::optional<uint64_t> maybe_from_offset =
+      FileOffset(from_file_range.data());
+  if (!maybe_offset || !maybe_from_offset) {
+    return;
+  }
+  uint64_t file_offset = *maybe_offset;
+  uint64_t from_file_offset = *maybe_from_offset;
   bool verbose = IsVerboseForFileRange(file_offset, file_range.size());
   if (verbose) {
     printf("[%s, %s] AddFileRangeForFileRange([%" PRIx64 ", %zx], [%" PRIx64
