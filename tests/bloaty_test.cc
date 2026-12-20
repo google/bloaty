@@ -292,6 +292,35 @@ TEST_F(BloatyTest, DiffMode) {
                              std::make_tuple("foo_y", 4, 0)});
 }
 
+TEST_F(BloatyTest, DiffModeCSVColumnsWithConfigBaseFile) {
+  // A base_filename in a -c config file is the same diff as "-- 03-simple.a",
+  // so the CSV output needs the original/current size columns either way.
+  const std::vector<std::vector<std::string>> runs = {
+      {"bloaty", "06-diff.a", "--", "03-simple.a", "-d", "symbols"},
+      {"bloaty", "-c", "../diff_base.bloaty", "06-diff.a", "-d", "symbols"}};
+  for (const auto& args : runs) {
+    bloaty::AnalysisOptions options;
+    bloaty::OutputOptions output_options;
+    std::string error;
+    StrArr str_arr(args);
+    int argc = static_cast<int>(args.size());
+    char** argv = str_arr.get();
+    ASSERT_TRUE(bloaty::ParseOptions(false, &argc, &argv, &options,
+                                     &output_options, &error))
+        << error;
+    RunBloatyWithOptions(options, output_options);
+
+    output_options.output_format = bloaty::OutputFormat::kCSV;
+    std::ostringstream stream;
+    output_->Print(output_options, &stream);
+    std::string csv = stream.str();
+    EXPECT_EQ(csv.substr(0, csv.find('\n')),
+              "symbols,vmsize,filesize,original_vmsize,original_filesize,"
+              "current_vmsize,current_filesize")
+        << JoinStrings(args);
+  }
+}
+
 TEST_F(BloatyTest, DiffModeTotalOldSize) {
   RunBloaty({"bloaty", "03-simple.a", "-d", "symbols"});
   int64_t base_vm = top_row_->size.vm;
