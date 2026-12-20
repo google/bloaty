@@ -758,7 +758,7 @@ We can get an even richer report by combining the
 source:
 
 ```cmdoutput
-$ ./bloaty -c config.bloaty -d bloaty_package,compileunits bloaty
+$ ./bloaty -c bloaty_package.bloaty -d bloaty_package,compileunits bloaty
     FILE SIZE        VM SIZE    
  --------------  -------------- 
   56.6%  16.7Mi  16.6%  1.11Mi    third_party/protobuf
@@ -925,7 +925,7 @@ This can be displayed using a source filter on the `src`
 directory.
 
 ```cmdoutput
-$ ./bloaty -c config.bloaty -d bloaty_package,compileunits --source-filter ^src bloaty
+$ ./bloaty -c bloaty_package.bloaty -d bloaty_package,compileunits --source-filter ^src bloaty
     FILE SIZE        VM SIZE    
  --------------  -------------- 
  100.0%  1.36Mi 100.0%   280Ki    src
