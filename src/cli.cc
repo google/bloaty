@@ -297,12 +297,16 @@ bool DoParseOptions(bool skip_unknown, int* argc, char** argv[],
       }
     } else {
       if (saw_separator) {
-        output_options->showAllSizesCSV = true;
         options->base_filenames.push_back(std::string(args.ConsumeArg()));
       } else {
         options->filenames.push_back(std::string(args.ConsumeArg()));
       }
     }
+  }
+
+  // Base files can come from "--" or from a -c config file's base_filename.
+  if (!options->base_filenames.empty()) {
+    output_options->showAllSizesCSV = true;
   }
 
   if (options->data_sources.empty() &&
