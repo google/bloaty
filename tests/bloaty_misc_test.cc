@@ -461,6 +461,13 @@ std::string BuildDwarf4LineTable(const std::vector<uint8_t>& program) {
   return table;
 }
 
+// |contents| must be shorter than 128 bytes, so that its size fits in one byte.
+void AppendWasmSection(std::string* out, char id, std::string_view contents) {
+  out->push_back(id);
+  out->push_back(static_cast<char>(contents.size()));
+  out->append(contents);
+}
+
 }  // namespace
 
 TEST(RangeSinkTest, FileOffsetAndTranslateFileToVM) {
@@ -1233,6 +1240,53 @@ TEST(MachOSectionOffsetTest, ResolvesWrappedOffsetsOver4GiB) {
   EXPECT_NO_THROW(run(0x2000, kOff, k4GiB + 0x100, 0x1000, kOff));
   EXPECT_NO_THROW(
       run(0x1000, UINT64_MAX - 0xff, k4GiB + 0x200, k4GiB + 0x11c0, kOff));
+}
+
+// In-memory WebAssembly because yaml2obj only writes single-byte value types.
+TEST(WasmImportTest, ReadsReferenceTypesAnd64BitLimits) {
+  using std::string_view_literals::operator""sv;
+  const std::pair<const char*, std::string_view> kImports[] = {
+      {"(global externref)", "\x03\x6f\x00"sv},
+      {"(global (ref extern))", "\x03\x64\x6f\x00"sv},
+      {"(global (mut (ref null 200)))", "\x03\x63\xc8\x01\x01"sv},
+      {"(table 1 (ref null 0))", "\x01\x63\x00\x00\x01"sv},
+      {"(table i64 1 funcref)", "\x01\x70\x04\x01"sv},
+      {"(memory 1 2 shared)", "\x02\x03\x01\x02"sv},
+      {"(memory i64 1)", "\x02\x04\x01"sv},
+      {"(memory i64 1 2)", "\x02\x05\x01\x02"sv},
+  };
+  for (const auto& [text, type] : kImports) {
+    SCOPED_TRACE(text);
+
+    // The import above, then a function.  If the first one isn't read to its
+    // end, the function isn't counted.
+    std::string imports("\x02\x01m\x01x"sv);
+    imports.append(type).append("\x01m\x01y\0\0"sv);
+
+    // The function in the code section comes after the imported one, so it has
+    // index 1, which is called "main" in the name section.
+    std::string wasm("\0asm\x01\0\0\0"sv);
+    AppendWasmSection(&wasm, 2, imports);
+    AppendWasmSection(&wasm, 10, "\x01\x02\x00\x0b"sv);
+    const uint64_t main_end = wasm.size();
+    AppendWasmSection(&wasm, 0, "\x04name\x01\x07\x01\x01\x04main"sv);
+
+    std::unique_ptr<bloaty::InputFile> in =
+        std::make_unique<MemoryInputFile>(wasm);
+    auto obj = bloaty::TryOpenObjectFile(in);
+    ASSERT_NE(obj, nullptr);
+    bloaty::DualMap out;
+    bloaty::NameMunger munger;
+    bloaty::RangeSink sink(&obj->file_data(), bloaty::TraceOptions{},
+                           bloaty::DataSource::kRawSymbols,
+                           /*translator=*/nullptr);
+    sink.AddOutput(&out, &munger);
+    EXPECT_NO_THROW(obj->ProcessFile({&sink}));
+
+    std::string label;
+    EXPECT_TRUE(out.file_map.TryGetLabel(main_end - 1, &label));
+    EXPECT_EQ(label, "main");
+  }
 }
 
 TEST(CheckedMathTest, AddAndMulOverflow) {

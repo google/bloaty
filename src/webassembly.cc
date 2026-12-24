@@ -60,8 +60,8 @@ uint64_t ReadVarUInt64(string_view* data) {
   return static_cast<uint64_t>(ReadLEB128Internal(false, 64, data));
 }
 
-int8_t ReadVarint7(string_view* data) {
-  return static_cast<int8_t>(ReadLEB128Internal(true, 7, data));
+int64_t ReadVarint33(string_view* data) {
+  return static_cast<int64_t>(ReadLEB128Internal(true, 33, data));
 }
 
 string_view ReadPiece(size_t bytes, string_view* data) {
@@ -243,15 +243,24 @@ void ReadNames(const Section& section, IndexedNames* func_names,
   }
 }
 
-int ReadValueType(string_view* data) { return ReadVarint7(data); }
-
-int ReadElemType(string_view* data) { return ReadVarint7(data); }
+void ReadValueType(string_view* data) {
+  constexpr uint8_t kRefNull = 0x63;
+  constexpr uint8_t kRef = 0x64;
+  uint8_t type = ReadFixed<uint8_t>(data);
+  // These two are followed by the type they refer to.  All other types are a
+  // single byte, including short forms like externref.
+  if (type == kRefNull || type == kRef) {
+    ReadVarint33(data);
+  }
+}
 
 void ReadResizableLimits(string_view* data) {
-  auto flags = ReadVarUInt1(data);
-  ReadVarUInt32(data);
-  if (flags) {
-    ReadVarUInt32(data);
+  // There are also flags for shared (0x2) and 64-bit (0x4) limits.
+  constexpr uint32_t kHasMax = 0x1;
+  uint32_t flags = ReadVarUInt32(data);
+  ReadVarUInt64(data);
+  if (flags & kHasMax) {
+    ReadVarUInt64(data);
   }
 }
 
@@ -261,7 +270,7 @@ void ReadGlobalType(string_view* data) {
 }
 
 void ReadTableType(string_view* data) {
-  ReadElemType(data);
+  ReadValueType(data);
   ReadResizableLimits(data);
 }
 
