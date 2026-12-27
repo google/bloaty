@@ -607,4 +607,30 @@ TEST_F(RangeMapTest, EntryDebugStringHexFormatting) {
             "[100, ?] (size=ffffffffffffffff): unk, other_start=2b");
 }
 
+TEST_F(RangeMapTest, CompressKeepsUnknownSizeEntries) {
+  // Folding an unknown-size entry into its neighbour adds kUnknownSize to that
+  // neighbour's size, which wraps it and drops the entry.
+  map_.AddRange(0, 16, "foo");
+  map_.AddRange(16, kUnknownSize, "foo");
+  map_.Compress();
+  CheckConsistency();
+  AssertMapEquals(map_, {{0, 16, kNoTranslation, "foo"},
+                         {16, UINT64_MAX, kNoTranslation, "foo"}});
+
+  // A one-byte neighbour wraps all the way to a zero-size entry.
+  map2_.AddRange(0, 1, "bar");
+  map2_.AddRange(1, kUnknownSize, "bar");
+  map2_.Compress();
+  CheckConsistencyFor(map2_);
+  AssertMapEquals(map2_, {{0, 1, kNoTranslation, "bar"},
+                          {1, UINT64_MAX, kNoTranslation, "bar"}});
+
+  // Adjacent entries with known sizes and the same label still compress.
+  map3_.AddRange(0, 16, "baz");
+  map3_.AddRange(16, 16, "baz");
+  map3_.Compress();
+  CheckConsistencyFor(map3_);
+  AssertMapEquals(map3_, {{0, 32, kNoTranslation, "baz"}});
+}
+
 }  // namespace bloaty

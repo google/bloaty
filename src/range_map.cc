@@ -311,7 +311,11 @@ void RangeMap::Compress() {
   auto prev = mappings_.begin();
   auto it = prev;
   while (it != mappings_.end()) {
-    if (prev->first + prev->second.size == it->first &&
+    // An unknown-size entry ends wherever the next entry begins, so its size
+    // field cannot take part in the arithmetic below: adding kUnknownSize to a
+    // neighbour wraps its size, and prev->first + kUnknownSize is not its end.
+    if (prev->second.size != kUnknownSize && it->second.size != kUnknownSize &&
+        prev->first + prev->second.size == it->first &&
         (prev->second.label == it->second.label ||
          (!prev->second.HasFallbackLabel() && it->second.IsShortFallback()))) {
       prev->second.size += it->second.size;
