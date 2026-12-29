@@ -437,9 +437,9 @@ static void ParseSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
   auto symtab = ReadStruct<symtab_command>(cmd.command_data);
 
   size_t size = cmd.is64bit ? sizeof(nlist_64) : sizeof(struct nlist);
-  sink->AddFileRange(
-      "macho_symtab", "Symbol Table",
-      StrictSubstr(cmd.file_data, symtab.symoff, symtab.nsyms * size));
+  sink->AddFileRange("macho_symtab", "Symbol Table",
+                     StrictSubstr(cmd.file_data, symtab.symoff,
+                                  CheckedMul(symtab.nsyms, size)));
   sink->AddFileRange(
       "macho_symtab", "String Table",
       StrictSubstr(cmd.file_data, symtab.stroff, symtab.strsize));
@@ -451,24 +451,27 @@ static void ParseDynamicSymbolTable(const LoadCommand& cmd, RangeSink* sink) {
   sink->AddFileRange(
       "macho_dynsymtab", "Table of Contents",
       StrictSubstr(cmd.file_data, dysymtab.tocoff,
-                   dysymtab.ntoc * sizeof(dylib_table_of_contents)));
-  sink->AddFileRange("macho_dynsymtab", "Module Table",
-                     StrictSubstr(cmd.file_data, dysymtab.modtaboff,
-                                  dysymtab.nmodtab * sizeof(dylib_module_64)));
+                   CheckedMul(dysymtab.ntoc, sizeof(dylib_table_of_contents))));
+  sink->AddFileRange(
+      "macho_dynsymtab", "Module Table",
+      StrictSubstr(cmd.file_data, dysymtab.modtaboff,
+                   CheckedMul(dysymtab.nmodtab, sizeof(dylib_module_64))));
   sink->AddFileRange(
       "macho_dynsymtab", "Referenced Symbol Table",
       StrictSubstr(cmd.file_data, dysymtab.extrefsymoff,
-                   dysymtab.nextrefsyms * sizeof(dylib_reference)));
-  sink->AddFileRange("macho_dynsymtab", "Indirect Symbol Table",
-                     StrictSubstr(cmd.file_data, dysymtab.indirectsymoff,
-                                  dysymtab.nindirectsyms * sizeof(uint32_t)));
-  sink->AddFileRange("macho_dynsymtab", "External Relocation Entries",
-                     StrictSubstr(cmd.file_data, dysymtab.extreloff,
-                                  dysymtab.nextrel * sizeof(relocation_info)));
+                   CheckedMul(dysymtab.nextrefsyms, sizeof(dylib_reference))));
   sink->AddFileRange(
-      "macho_dynsymtab", "Local Relocation Entries",
-      StrictSubstr(cmd.file_data, dysymtab.locreloff,
-                   dysymtab.nlocrel * sizeof(struct relocation_info)));
+      "macho_dynsymtab", "Indirect Symbol Table",
+      StrictSubstr(cmd.file_data, dysymtab.indirectsymoff,
+                   CheckedMul(dysymtab.nindirectsyms, sizeof(uint32_t))));
+  sink->AddFileRange(
+      "macho_dynsymtab", "External Relocation Entries",
+      StrictSubstr(cmd.file_data, dysymtab.extreloff,
+                   CheckedMul(dysymtab.nextrel, sizeof(relocation_info))));
+  sink->AddFileRange("macho_dynsymtab", "Local Relocation Entries",
+                     StrictSubstr(cmd.file_data, dysymtab.locreloff,
+                                  CheckedMul(dysymtab.nlocrel,
+                                             sizeof(struct relocation_info))));
 }
 
 static void ParseLinkeditCommand(string_view label, const LoadCommand& cmd,
