@@ -1,0 +1,89 @@
+# LC_SYMTAB and LC_DYSYMTAB count their tables in 32-bit header fields, so the
+# extent of a table has to be computed as a 64-bit product.  Computing it in
+# size_t wrapped on a 32-bit build and the bounds check in StrictSubstr() then
+# accepted a table that runs past the end of the file.
+
+# RUN: %yaml2obj --docnum=1 %s -o %t.dysymtab
+# RUN: not %bloaty %t.dysymtab -d segments 2>&1 | %FileCheck %s
+# RUN: %yaml2obj --docnum=2 %s -o %t.symtab
+# RUN: not %bloaty %t.symtab -d segments 2>&1 | %FileCheck %s
+
+# CHECK: {{^}}bloaty: region out-of-bounds{{$}}
+
+# nindirectsyms * sizeof(uint32_t) is 0x100000004, which wraps to 4.
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic:      0xFEEDFACF
+  cputype:    0x01000007
+  cpusubtype: 0x00000003
+  filetype:   0x00000002
+  ncmds:      2
+  sizeofcmds: 152
+  flags:      0x00000000
+  reserved:   0x00000000
+LoadCommands:
+  - cmd:          LC_SEGMENT_64
+    cmdsize:      72
+    segname:      __LINKEDIT
+    vmaddr:       0x100000000
+    vmsize:       4096
+    fileoff:      0
+    filesize:     192
+    maxprot:      7
+    initprot:     1
+    nsects:       0
+    flags:        0
+  - cmd:             LC_DYSYMTAB
+    cmdsize:         80
+    ilocalsym:       0
+    nlocalsym:       0
+    iextdefsym:      0
+    nextdefsym:      0
+    iundefsym:       0
+    nundefsym:       0
+    tocoff:          0
+    ntoc:            0
+    modtaboff:       0
+    nmodtab:         0
+    extrefsymoff:    0
+    nextrefsyms:     0
+    indirectsymoff:  176
+    nindirectsyms:   0x40000001
+    extreloff:       0
+    nextrel:         0
+    locreloff:       0
+    nlocrel:         0
+...
+
+# nsyms * sizeof(nlist_64) is 0x200000010, which wraps to 16.
+--- !mach-o
+IsLittleEndian: true
+FileHeader:
+  magic:      0xFEEDFACF
+  cputype:    0x01000007
+  cpusubtype: 0x00000003
+  filetype:   0x00000002
+  ncmds:      2
+  sizeofcmds: 96
+  flags:      0x00000000
+  reserved:   0x00000000
+LoadCommands:
+  - cmd:          LC_SEGMENT_64
+    cmdsize:      72
+    segname:      __LINKEDIT
+    vmaddr:       0x100000000
+    vmsize:       4096
+    fileoff:      0
+    filesize:     192
+    maxprot:      7
+    initprot:     1
+    nsects:       0
+    flags:        0
+  - cmd:      LC_SYMTAB
+    cmdsize:  24
+    symoff:   176
+    nsyms:    0x20000001
+    stroff:   192
+    strsize:  0
+...
